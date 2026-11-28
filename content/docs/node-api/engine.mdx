@@ -49,16 +49,24 @@ Only one engine instance can run per process. Calling `startEngine` when the eng
 ### What Happens on Start
 
 1. The config directory is created (if it doesn't exist)
-2. `system.json` and `user.json` are loaded from the config directory; missing files or keys fall back to built-in defaults in memory (the files are not created), except that on first run a random `rpc-secret` is generated and saved to `system.json`
+2. `system.json` and `user.json` are loaded from the config directory; missing files or keys fall back to built-in defaults in memory (the files are not created), except for the RPC secret: until `rpc-secret-initialized` is `true` in `system.json`, startup generates a random `rpc-secret` (if none is set) and writes `system.json` with it. A `system.json` that can't be parsed is left alone, and with `enableRpc` the engine uses a temporary secret for that run
 3. The download directory is created
 4. The task manager is initialized
-5. Session is restored (torrents resume automatically; other previously active downloads are restored as paused)
-6. The RPC server is started (if `enableRpc` is true). When `pbh-enable` is on, a second PeerBanHelper (Aria2Next) listener starts on `pbh-listen-port`; `startEngine` rejects if `pbh-rpc-secret` is empty or `pbh-listen-port` equals the RPC port. The PeerBanHelper listener is skipped when `enableRpc` is false
-7. Background tasks begin: progress updates every second, session auto-save every 30 seconds
+5. Session is restored. Tasks that were active come back `paused`, torrents included, and stay paused until you call `unpause` or `unpauseAll`; queued and scheduled tasks keep their state. Stopped results are dropped when `purge-record-on-start` is on
+6. The RPC server is started (if `enableRpc` is true) on `rpc-host` (default `127.0.0.1`). When `pbh-enable` is on, a second PeerBanHelper (Aria2Next) listener starts on `pbh-listen-port`; `startEngine` rejects if `pbh-rpc-secret` is empty or `pbh-listen-port` equals the RPC port. The PeerBanHelper listener is skipped when `enableRpc` is false
+7. Background tasks begin: progress updates every second, session auto-save every 30 seconds (and about a second after a task is added or an event fires)
+
+<Callout type="info">
+The Node binding starts the engine without the desktop app's retry and completion-script handling, so the `auto-retry*` and `completion-script-*` settings have no effect here. Retry failed downloads yourself; see [Retrying Failed Downloads](/docs/node-api/examples#retrying-failed-downloads).
+</Callout>
+
+<Callout type="info">
+Clients of the embedded RPC server can only save inside the download folder, its subfolders and the category and routing folders, and can't name local cookie, netrc or SSH key files, unless `rpc-allow-any-dir` is `true` (set it in `system.json` or with `changeGlobalOption`; RPC clients can't change it). Calls made through this package are not restricted.
+</Callout>
 
 ## stopEngine
 
-Gracefully shut down the engine. Cancels all running downloads, saves the current session, and stops the RPC server and background tasks. Rejects with `Engine not running` if the engine is not started — as does every other API function.
+Gracefully shut down the engine. Cancels all running downloads, saves the current session, and stops the RPC server and background tasks. Rejects with `Engine not running` if the engine is not started — as does every other API function. An RPC client calling `shutdown` or `forceShutdown` stops the embedded engine the same way, and later calls (including `stopEngine`) then reject with `Engine not running`.
 
 ```ts
 function stopEngine(): Promise<void>;
@@ -76,7 +84,7 @@ await stopEngine();
 
 ### saveSession
 
-Persist the current download session to disk. The session is also auto-saved every 30 seconds.
+Persist the current download session to disk. The session is also saved automatically every 30 seconds, and about a second after a task is added or an event fires.
 
 ```ts
 function saveSession(): Promise<void>;
@@ -84,7 +92,7 @@ function saveSession(): Promise<void>;
 
 ### purgeDownloadResult
 
-Remove all completed, errored, and removed download results from memory.
+Remove all completed, errored, and removed download results from memory. Completed files stay on disk; partial data left by stopped HLS and eD2K tasks (segment folders, partial files) is deleted.
 
 ```ts
 function purgeDownloadResult(): Promise<void>;
@@ -92,7 +100,7 @@ function purgeDownloadResult(): Promise<void>;
 
 ### removeDownloadResult
 
-Remove a specific download result by GID. Rejects if the GID is unknown or the download is not stopped. Files on disk are kept.
+Remove a specific download result by GID. Rejects if the GID is unknown or the download is not stopped. Completed files stay on disk; partial data left by a stopped HLS or eD2K task is deleted.
 
 ```ts
 function removeDownloadResult(gid: string): Promise<void>;

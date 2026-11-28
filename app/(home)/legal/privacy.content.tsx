@@ -13,7 +13,7 @@ const gh = (label: string) => (
 export const privacyContent: LegalContent = {
   en: {
     title: "Privacy Policy",
-    updated: "July 4, 2026",
+    updated: "28 November, 2026",
     intro:
       "Risuko keeps your activity on your device, with no telemetry. Accounts, cloud sync, and file sharing are optional — here's exactly what each one touches, and what never leaves your machine.",
     sections: [
@@ -201,7 +201,7 @@ export const privacyContent: LegalContent = {
         body: (
           <p>
             If enabled, Risuko checks for updates from{" "}
-            <code>risuko.vercel.app</code>, sending your app version, operating
+            <code>risuko.app</code>, sending your app version, operating
             system, and architecture. The optional BitTorrent tracker list
             refreshes from public CDNs (GitHub / jsDelivr). Our marketing
             website uses privacy-friendly, aggregate analytics; the app does
@@ -298,7 +298,7 @@ export const privacyContent: LegalContent = {
 
   "zh-CN": {
     title: "隐私政策",
-    updated: "2026年7月4日",
+    updated: "2026年11月28日",
     intro:
       "Risuko 将你的活动保留在你的设备上，且不含任何遥测。账户、云同步和文件分享均为可选功能——以下详述每项功能涉及哪些数据，以及哪些数据永不离开你的设备。",
     sections: [
@@ -460,7 +460,7 @@ export const privacyContent: LegalContent = {
           "应用可检查更新；Tracker 列表从公共 CDN 刷新；网站使用聚合分析。这些都不与你的账户关联。",
         body: (
           <p>
-            若启用，Risuko 会向 <code>risuko.vercel.app</code>{" "}
+            若启用，Risuko 会向 <code>risuko.app</code>{" "}
             检查更新，并发送你的应用版本、操作系统和架构。可选的 BitTorrent
             Tracker 列表会从公共 CDN（GitHub /
             jsDelivr）刷新。我们的营销网站使用注重隐私的聚合分析；应用则不使用。以上均不与任何账户关联。
@@ -545,7 +545,7 @@ export const privacyContent: LegalContent = {
 
   "zh-TW": {
     title: "隱私政策",
-    updated: "2026年7月4日",
+    updated: "2026年11月28日",
     intro:
       "Risuko 將你的活動保留在你的裝置上，且不含任何遙測。帳戶、雲端同步與檔案分享皆為選用功能——以下詳述每項功能涉及哪些資料，以及哪些資料永不離開你的裝置。",
     sections: [
@@ -707,7 +707,7 @@ export const privacyContent: LegalContent = {
           "應用程式可檢查更新；Tracker 清單從公共 CDN 重新整理；網站使用彙總分析。這些都不與你的帳戶關聯。",
         body: (
           <p>
-            若啟用，Risuko 會向 <code>risuko.vercel.app</code>{" "}
+            若啟用，Risuko 會向 <code>risuko.app</code>{" "}
             檢查更新，並傳送你的應用程式版本、作業系統與架構。選用的 BitTorrent
             Tracker 清單會從公共 CDN（GitHub /
             jsDelivr）重新整理。我們的行銷網站使用注重隱私的彙總分析；應用程式則不使用。以上均不與任何帳戶關聯。

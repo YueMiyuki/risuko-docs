@@ -15,7 +15,7 @@ Risuko CLI communicates with the engine via JSON-RPC. Start a headless engine in
 risuko serve
 ```
 
-This starts the engine listening on port `16800` (default). You can specify a different port:
+This starts the engine listening on `127.0.0.1`, port `16800` (default). You can specify a different port:
 
 ```bash
 risuko serve --rpc-port 6800
@@ -38,6 +38,10 @@ risuko download https://example.com/file.zip -d ~/Downloads -o my-file.zip
 risuko download https://example.com/file.zip -H "Authorization: Bearer token123"
 ```
 
+<Callout type="info">
+An engine that is already running, such as the desktop app or `risuko serve`, treats the CLI like any other RPC client. `-d` must name a folder inside its download folders, and `-o` must stay inside the save folder (no `..` steps, no absolute path). The temporary engine that `download` starts for itself has no such limit. To allow any folder on a long-running engine, turn on "Let RPC clients use any local path" in Preferences > Advanced, or run `risuko config set rpc-allow-any-dir true` and restart `risuko serve`.
+</Callout>
+
 ### Download a Torrent
 
 The CLI accepts a magnet link or a path to a `.torrent` file.
@@ -51,6 +55,18 @@ risuko download ./ubuntu.torrent
 
 # With seeding limits (seed-time is in minutes)
 risuko download ./ubuntu.torrent --seed-ratio 1.0 --seed-time 60
+```
+
+### Create a Torrent
+
+`create-torrent` hashes a file or folder and writes a `.torrent` file. The default format is hybrid (v1 and v2); use `--format v1` or `--format v2` to change it.
+
+```bash
+# Writes ./my-folder.torrent
+risuko create-torrent ./my-folder -a https://tracker.example/announce
+
+# Also start seeding the files where they are
+risuko create-torrent ./my-folder -a https://tracker.example/announce --seed
 ```
 
 ### Download Media

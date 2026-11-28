@@ -26,7 +26,7 @@ Risuko follows a layered architecture where the core download engine is fully de
     <div className="grid grid-cols-3 gap-3 text-center">
       <div className="rounded-md border bg-fd-background px-3 py-2">Config Module</div>
       <div className="rounded-md border bg-fd-background px-3 py-2">Engine Manager</div>
-      <div className="rounded-md border bg-fd-background px-3 py-2">Protocol Handlers<br/><span className="text-fd-muted-foreground text-xs">HTTP, BT (risuko-bt), ED2K/Kad, Usenet/NZB, Metalink, M3U8, FTP/SFTP, Media (yt-dlp), ADC/DC, Gnutella, G2, giFT, RSS, Upload Sinks</span></div>
+      <div className="rounded-md border bg-fd-background px-3 py-2">Protocol Handlers<br/><span className="text-fd-muted-foreground text-xs">HTTP, BT (risuko-bt), ED2K/Kad (risuko-ed2k), Usenet/NZB, Metalink, M3U8, FTP/SFTP, Media (yt-dlp), ADC/DC, Gnutella, G2, giFT, RSS, Upload Sinks</span></div>
       <div className="rounded-md border bg-fd-background px-3 py-2">RPC Server</div>
       <div className="rounded-md border bg-fd-background px-3 py-2">Events Broadcast</div>
       <div className="rounded-md border bg-fd-background px-3 py-2">Stats Manager<br/><span className="text-fd-muted-foreground text-xs">desktop download-history samples</span></div>
@@ -37,30 +37,35 @@ Risuko follows a layered architecture where the core download engine is fully de
 
 ## Cargo Workspace
 
-The project is organized as a Cargo workspace with nine crates:
+The project is organized as a Cargo workspace with twelve crates:
 
 | Crate | Type | Description |
 |-------|------|-------------|
-| `risuko-engine` | Library | Core engine — protocol handlers, RPC server, RSS, upload sinks, download stats store |
-| `risuko-bt` | Library | In-tree BitTorrent engine (v1, v2 per BEP 52, and hybrid) consumed by `risuko-engine` |
-| `risuko-http` | Library | Minimal `hyper` v1 HTTP client (TLS pool, SOCKS5/HTTP proxy, redirects, cookies, gzip/br/deflate decompression, pluggable DNS resolver with optional DNS-over-HTTPS) — no `reqwest` dep |
+| `risuko-engine` | Library | Core engine — protocol handlers, task manager, RPC server, RSS, upload sinks, download stats store, and `StandaloneEngine`, which the CLI and the Node.js bindings run |
+| `risuko-bt` | Library | In-tree BitTorrent engine (v1, v2 per BEP 52, and hybrid), including torrent creation, consumed by `risuko-engine` |
+| `risuko-ed2k` | Library | eD2K and Kademlia engine: downloads, upload serving and the shared-file registry |
+| `risuko-http` | Library | Minimal `hyper` v1 HTTP client (TLS pool that trusts the bundled roots and the operating system's certificate store, SOCKS5/HTTP proxy, redirects, cookies, gzip/br/deflate decompression, pluggable DNS resolver with optional DNS-over-HTTPS) — no `reqwest` dep |
+| `risuko-util` | Library | Rate limiter and filename helpers shared by the engine, BitTorrent, eD2K and sharing crates |
 | `risuko-cookies` | Library | Browser cookie extraction (Chromium, Firefox, Safari families) |
 | `risuko-share` | Library | Peer-to-peer encrypted file sharing built on iroh |
 | `risuko-webview-upgrade` | Library | Tauri plugin that swaps in a newer WebView kernel on Android |
-| `risuko-cli` | Binary | Standalone CLI tool |
+| `risuko-tauri` | Library | The Tauri shell for desktop and Android: Tauri commands, tray and menus, the trait implementations in `bridge.rs`, app state, and the app binary's command line |
+| `risuko-cli` | Binary and library | Standalone CLI tool; the library half holds the `download`, `status`, `pause`, `resume`, `remove` and `serve` code that the app binary's own command line reuses |
 | `risuko-napi` | cdylib | Native Node.js bindings |
-| `risuko` (root) | Binary | Tauri desktop application |
+| `risuko` (root) | Binary and library | Entry points only: the desktop binary and the Android library, both of which call `risuko_tauri::run` |
+
+`risuko-engine` builds on `risuko-bt`, `risuko-ed2k`, `risuko-http` and `risuko-util`. The hosts (`risuko-tauri`, `risuko-cli` and `risuko-napi`) build on `risuko-engine`.
 
 ```toml
 [workspace]
-members = ["risuko-engine", "risuko-bt", "risuko-cli", "risuko-napi", "risuko-http", "risuko-cookies", "risuko-webview-upgrade", "risuko-share"]
+members = ["risuko-engine", "risuko-bt", "risuko-ed2k", "risuko-util", "risuko-tauri", "risuko-cli", "risuko-napi", "risuko-http", "risuko-cookies", "risuko-webview-upgrade", "risuko-share"]
 ```
 
 ## Key Design Decisions
 
 ### Trait-Based Decoupling
 
-The engine uses three traits to abstract away runtime-specific behavior. This lets the same engine code run inside Tauri, as a standalone CLI, or embedded in Node.js.
+The engine uses three traits to abstract away runtime-specific behavior. The Tauri shell implements them in `risuko-tauri/src/bridge.rs`. The standalone CLI and the Node.js bindings skip the traits and run the engine through `StandaloneEngine` (`risuko-engine/src/standalone.rs`), so the same engine code runs inside Tauri, as a standalone CLI, or embedded in Node.js.
 
 See [Trait System](/docs/architecture/traits) for details.
 
@@ -69,8 +74,10 @@ See [Trait System](/docs/architecture/traits) for details.
 The CLI communicates with the engine via JSON-RPC over HTTP. This means:
 
 - The `serve` command starts a headless engine with an RPC server
-- All other commands except `config`, which reads and writes the config files locally, are RPC clients
-- The `download` command auto-starts a temporary engine if none is running
+- All other commands except `config` and `create-torrent` are RPC clients. `config` reads and writes the config files locally, and `create-torrent` builds the `.torrent` file locally (with `--seed` it adds the result to an engine over RPC)
+- The `download` command (and `create-torrent --seed`) auto-starts a temporary engine if none is running
+- A headless engine started this way applies the auto-retry and completion-script settings itself, because there is no window to do it
+- The app binary accepts `download`, `status`, `pause`, `resume`, `remove` and `serve` as well, backed by the same code
 
 ### Global Singleton for NAPI
 

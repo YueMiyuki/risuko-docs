@@ -8,15 +8,17 @@ Risuko stores configuration in two JSON files in the config directory:
 - **`system.json`** — Engine options such as `dir`, `split`, `doh-*`, and `rpc-secret`
 - **`user.json`** — App preferences plus a fixed set of user-scope engine keys
 
-The desktop app creates both files on first run. The CLI and Node.js API never create them; missing files or keys fall back to built-in defaults in memory.
+The desktop app creates both files on first run. The CLI and Node.js API fall back to built-in defaults in memory for a missing file or key. On first start their engine writes `system.json` to store the generated [RPC secret](#rpc), and `risuko config set` creates the file it writes to.
 
-The engine does **not** merge the two files wholesale. It starts from `system.json`, copies only the [user-scope keys](#user-config) from `user.json`, then applies `engine-overrides`. Any other key in `user.json` is ignored by the engine, even if it has the same name as an engine option.
+The engine does **not** merge the two files wholesale. It starts from `system.json`, copies only the [keys listed under User Config](#user-config) from `user.json`, then applies `engine-overrides`. Any other key in `user.json` is ignored by the engine, even if it has the same name as an engine option.
 
 ## User Config
 
 These `user.json` keys override `system.json` when the engine starts:
 
 `rpc-host`, `m3u8-output-format`, `keep-seeding`, `bt-create-subfolder`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-encryption-policy`, `bt-listen-v6`, `bt-enable-lsd`, `purge-record-on-start`, `task-routing-rules`, `file-category-dirs`, `max-worker-retries`, `usenet-profiles`, `usenet-archive-limits`, `usenet-cleanup-mode`, `pbh-enable`, `pbh-listen-port`, `pbh-rpc-secret`, and `proxy` (flattened into `all-proxy` / `p2p-*`).
+
+`bt-create-subfolder`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-encryption-policy`, `bt-listen-v6`, `bt-enable-lsd`, `max-worker-retries`, and the `pbh-*` keys are registered as system settings: the desktop app and `risuko config set` store them in `system.json`, and a copy in `user.json` takes precedence.
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -70,18 +72,20 @@ console.log(options["max-concurrent-downloads"]);
 ### CLI
 
 ```bash
-# User-scope keys can be set directly
+# Each key is written to the file it belongs to
+risuko config set dir /home/user/downloads
+risuko config set max-concurrent-downloads 5
 risuko config set rpc-host 0.0.0.0
 risuko config set keep-seeding true
 
-# Engine keys go through engine-overrides (replaces the whole object)
-risuko config set engine-overrides '{"dir":"/home/user/downloads","max-concurrent-downloads":5}'
+# Options without a setting of their own go through engine-overrides (replaces the whole object)
+risuko config set engine-overrides '{"min-split-size":"5M","max-connection-per-server":8}'
 ```
 
-Values are parsed as JSON; anything that isn't valid JSON is stored as a plain string.
+Values are parsed as JSON; anything that isn't valid JSON is stored as a plain string. The command prints the file it wrote to.
 
 <Callout type="warn">
-`risuko config set` always writes `user.json`. Setting an engine key such as `dir` or `max-concurrent-downloads` directly has no effect on the engine, although `config get` and `config list` (which layer `user.json` over `system.json`) will show the new value. Use `engine-overrides`, or edit `system.json` for the keys it skips (such as `rpc-secret` and `rpc-listen-port`).
+`risuko config set` writes engine options such as `dir`, `split`, `bt-*`, and `rpc-secret` to `system.json`, and app preferences and the [keys listed above](#user-config), such as `rpc-host` and `keep-seeding`, to `user.json`. A key the CLI does not recognise (for example `min-split-size` or `max-connection-per-server`) is stored in `user.json` with a warning, and the engine ignores it there: use `engine-overrides` for those. A value that an older version wrote to `user.json` for an engine option such as `dir` still shows up in `config get` and `config list`, which layer `user.json` over `system.json`, but the engine ignores it; set it again.
 </Callout>
 
 ### Node.js
@@ -104,9 +108,9 @@ await risuko.changeGlobalOption({
 | Key | Default | Description |
 |-----|---------|-------------|
 | `dir` | OS default | Default download directory |
-| `max-concurrent-downloads` | `5` | Maximum active non-torrent download workers. The desktop app can raise this up to 10; the engine uses the value directly and preempts lower-priority non-torrent tasks back to `waiting` when the queue order requires it |
+| `max-concurrent-downloads` | `5` | Maximum active non-torrent download workers. The desktop app can raise this up to 10; the engine uses the value directly (values below 1 count as 1) and preempts lower-priority non-torrent tasks back to `waiting` when the queue order requires it |
 | `continue` | — | Removed. Still accepted but has no effect; interrupted downloads always resume |
-| `pause` | `false` | Per-task: add a non-torrent task in the paused state |
+| `pause` | `false` | Per-task: add the task in the paused state (torrents and magnets included) |
 | `purge-record-on-start` | `false` | When the engine starts, drop completed/stopped task records from the session and clear desktop download-history stats. On-disk files for stopped torrent tasks are preserved (the orphan-purge step is told to keep files for those info-hashes); HTTP/FTP/etc. payloads on disk are never touched |
 
 ### Desktop App
@@ -129,7 +133,7 @@ and are not part of the engine's JSON-RPC surface.
 |-----|---------|-------------|
 | `split` | `16` | Connections per download (HTTP/HTTPS); ignored when the file is smaller than `min-split-size` or the server doesn't support `Range` |
 | `max-connection-per-server` | `split` | Cap on connections to one server per download (aria2-compatible) |
-| `max-worker-retries` | `5` | Retries per HTTP segment worker before the task fails (`user.json`) |
+| `max-worker-retries` | `5` | Retries per HTTP segment worker before the task fails; at least 1 (Preferences accepts 1-20) |
 | `min-split-size` | `1M` | Minimum segment size before the file is split (bytes; accepts `K`/`M`/`G` suffixes) |
 
 ### Speed Limiting
@@ -137,7 +141,7 @@ and are not part of the engine's JSON-RPC surface.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `max-overall-download-limit` | `0` | One overall download budget (bytes/s, 0 = unlimited) shared by HTTP/FTP/SFTP/HLS, BitTorrent, ED2K, and Usenet. Applied live to running downloads, no restart needed |
-| `max-overall-upload-limit` | `0` | Overall upload cap (bytes/s, 0 = unlimited), enforced for BitTorrent uploads. Combined with `bt-upload-rate-limit`: the smaller non-zero value wins. Applied live |
+| `max-overall-upload-limit` | `0` | Overall upload cap (bytes/s, 0 = unlimited), shared by BitTorrent and eD2K uploads. Combined with `bt-upload-rate-limit`: the smaller non-zero value wins. Applied live |
 | `max-download-limit` | `0` | Per-task download speed limit (bytes/s). Applies to HTTP, m3u8, FTP, torrent, ED2K, and Usenet downloads; retuned live by `changeOption` |
 | `max-upload-limit` | `0` | Per-task upload speed limit (bytes/s) for torrents; retuned live by `changeOption` |
 
@@ -201,10 +205,12 @@ next connection without an engine restart.
 | `nzb-body-timeout` | `30` | Maximum idle time in seconds between chunks while fetching an NZB URL body; applies only to URL-based NZB ingestion |
 | `lowest-speed-limit` | `0` | Stalled-transfer threshold in bytes/s. If the EMA stays below this for `lowest-speed-limit-timeout`, the worker is aborted (and restarted when auto-retry is enabled). `0` disables the watchdog |
 | `lowest-speed-limit-timeout` | `30` | How many seconds the transfer must stay below `lowest-speed-limit` before it is considered stalled |
-| `auto-retry` | `false` | Desktop app (`user.json`): automatically retry errored tasks |
-| `auto-retry-interval` | `5` | Desktop app: base retry delay in seconds (1–300) |
-| `auto-retry-strategy` | `static` | Desktop app: `static` (fixed delay) or `exponential` |
-| `uri-selector` | `feedback` | Mirror selection strategy when a task has multiple URIs: `feedback` (drop slow/failing mirrors), `inorder` (try left-to-right), or `adaptive` (prefer fastest) |
+| `auto-retry` | `false` | Automatically retry errored tasks (`user.json`). Handled by the desktop app and by the engine that `risuko serve` and `risuko download` run; the Node.js API does not retry |
+| `auto-retry-interval` | `5` | Base retry delay in seconds (1–300) |
+| `auto-retry-strategy` | `static` | `static` (fixed delay) or `exponential` (the delay doubles with each attempt, up to 15 minutes) |
+| `auto-retry-max-attempts` | `5` | Retry attempts per task before auto-retry gives up (`0` = unlimited, at most 1000). Errors a retry cannot fix, such as a rejected login, a missing file, or a full disk, are not retried |
+| `uri-selector` | `feedback` | Mirror strategy for http(s) tasks with several URLs. With mirrors on different servers, `feedback` and `adaptive` spread the connections over the mirrors in proportion to their measured speed, move pieces off a mirror that is much slower than the best one, and finish the last pieces on the fastest mirror. `inorder` uses the mirrors in the order given, up to `max-connection-per-server` connections each. Every strategy skips a mirror that failed three times in a row within five minutes, unless all of them did |
+| `send-auth-to-all-mirrors` | `false` | When off, a task's `Authorization` header is sent only to mirrors with the same scheme, host, and port as the first link. When on, it also goes to every `https://` mirror; mirrors on plain `http://` never get it from this setting. A mirror URL's own `user:pass@` credentials apply to that mirror either way |
 
 ### Low-Speed Auto-Recovery
 
@@ -244,23 +250,24 @@ the swarm spends minutes warming up again. Tasks whose `kind` is not in
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `keep-seeding` | `false` | Seed until manually stopped (overrides `seed-time` / `seed-ratio`) |
-| `seed-ratio` | `0` | Stop seeding at this ratio. `0` disables this goal; if both goals are `0` and `keep-seeding` is off, torrents stop at completion |
+| `keep-seeding` | `false` | Seed until manually stopped (overrides `seed-time` / `seed-ratio`). Also applies to finished eD2K downloads |
+| `seed-ratio` | `0` | Stop seeding at this ratio. `0` disables this goal; if both goals are `0` and `keep-seeding` is off, torrents and eD2K downloads stop at completion |
 | `seed-time` | `0` | Seed for this many minutes after completing. `0` disables this goal |
 | `bt-tracker` | — | Additional tracker URLs (comma- or newline-separated) |
 | `select-file` | — | Per-task: 1-based indices of the files to download, with aria2-style ranges such as `1-3,7`. Padding files are not counted. Applied live via `changeOption`. See [file selection](/docs/guides/torrent#file-selection) |
 | `bt-max-peers-per-torrent` | `100` | Max concurrent peer connections per torrent (engine restart) |
 | `bt-max-outstanding-per-peer` | `0` | Per-peer pipelined chunk-request cap (engine restart); `0` uses adaptive control starting at 6 and growing up to 500, while an explicit value is capped at 500 |
-| `bt-max-connections` | `400` | Total peer connections plus pending dials across all torrents (integer `20`-`5000`; Preferences -> Advanced -> BitTorrent -> **Max Peer Connections**). Applied live, no engine restart. The effective value is capped at half the process file-descriptor soft limit, which the app raises at startup (to 8192 where the OS allows), so `400` is normally effective. Lowering it never drops open connections; it only holds back new ones. A small reserve (8 slots or 2%, at most a quarter of the cap) is kept for magnet metadata fetches, which count against the budget and wait for a slot instead of failing. Synced in the `bittorrent` category |
-| `bt-upload-rate-limit` | `0` | BitTorrent upload rate cap in bytes/s (0 = unlimited); accepts size suffixes such as `512K`. The effective cap is the smaller non-zero of this and `max-overall-upload-limit`. Applied live |
+| `bt-max-connections` | `400` | Total peer connections plus pending dials across all torrents (integer `20`-`5000`; Preferences -> Advanced -> Tracker Servers -> **Max Peer Connections**). Applied live, no engine restart. The effective value is capped at half the process file-descriptor soft limit, which the app raises at startup (to 8192 where the OS allows), so `400` is normally effective. Lowering it never drops open connections; it only holds back new ones. A small reserve (8 slots or 2%, at most a quarter of the cap) is kept for magnet metadata fetches, which count against the budget and wait for a slot instead of failing. Synced in the `bittorrent` category |
+| `bt-upload-rate-limit` | `0` | BitTorrent upload rate cap in bytes/s (0 = unlimited); accepts size suffixes such as `512K`. The effective cap is the smaller non-zero of this and `max-overall-upload-limit`, and eD2K uploads are held to it too. Applied live |
 | `bt-ban-corrupt-peers` | `true` | Ban peers that send data failing piece hash checks (engine restart). `false` disables bans |
 | `bt-ban-corrupt-strikes` | `3` | Failed pieces attributed to one peer before its IP is banned for the rest of the session in every torrent (engine restart; the app UI accepts 1-100). Only used while `bt-ban-corrupt-peers` is on |
-| `bt-enable-upnp` | `true` | Map the listen port on the router via UPnP IGD (engine restart) |
-| `bt-upnp-lease` | `300` | UPnP mapping lease in seconds (engine restart) |
+| `bt-enable-upnp` | `true` | Forward the listen ports on the router via UPnP IGD, NAT-PMP, or PCP: the BitTorrent TCP and µTP ports, the DHT port, and the eD2K upload and Kad ports when eD2K uploads are on (engine restart) |
+| `bt-upnp-lease` | `300` | Lease in seconds for UPnP and NAT-PMP/PCP port mappings (engine restart) |
 | `bt-enable-lsd` | `true` | BEP-14 Local Service Discovery via multicast (engine restart) |
 | `bt-encryption-policy` | `prefer` | MSE/PE policy: `plaintext`, `prefer`, or `require` (engine restart) |
-| `bt-listen-v6` | `false` | Also bind an IPv6 TCP listener on the same port (engine restart) |
-| `ed2k-port` | `4662` | eD2K TCP listen port (engine restart) |
+| `bt-listen-v6` | `false` | Also listen on IPv6: a TCP listener and a µTP socket on the same port (engine restart) |
+| `ed2k-port` | `4662` | TCP port the eD2K upload server listens on (engine restart) |
+| `ed2k-enable-upload` | `true` | Share finished eD2K downloads and the verified parts of running ones with other eD2K peers. Finished downloads keep seeding according to `keep-seeding`, `seed-ratio`, and `seed-time`, and uploads follow the overall upload limit. If the TCP port cannot be bound, uploads stay off (engine restart) |
 | `ed2k-server` | built-in list | Comma-separated eD2K servers (`host:port`) |
 | `ed2k-enable-kad` | `true` | Enable client-only eMule Kad source discovery over UDP (engine restart) |
 | `ed2k-kad-port` | `4672` | Local Kad UDP port; must be in `1..=65535` (engine restart) |
@@ -268,11 +275,13 @@ the swarm spends minutes warming up again. Tasks whose `kind` is not in
 | `bt-save-metadata` | `true` | When `true` and a magnet link is added, the engine resolves the torrent metadata first and writes a synthesized `.torrent` file to the task's `dir` before starting the download. Has no effect when adding a `.torrent` file directly |
 
 The DHT (BEP-5) is always enabled and runs as a dual-stack client when an
-IPv6 socket can be bound. The BitTorrent TCP listener binds `listen-port`
-(`21301` by default; for a range or list such as `6881-6889` the first port is
-used), falling back to a random port if it cannot be bound. `dht-listen-port`
-is not bound by anything yet (the DHT shares the listener's UDP port); it is
-only validated by the health check. `bt-force-encryption` maps to
+IPv6 socket can be bound. The BitTorrent TCP listener and the µTP socket bind
+`listen-port` (`21301` by default). It can be one port, a range such as
+`6881-6889`, or a comma-separated list; the engine tries up to 256 of the
+listed ports in order and falls back to a random port if none can be bound.
+The DHT has its own UDP port, `dht-listen-port` (`26701` by default; for a
+range or list the first port is used), and also falls back to a random port
+when it is busy. Behind a P2P proxy the DHT has no local port. `bt-force-encryption` maps to
 `bt-encryption-policy` `require` when the policy is unset or `prefer`; an
 explicit `plaintext` or `require` policy wins. The legacy aria2 keys
 `enable-dht`, `enable-dht6`, `enable-peer-exchange`, `bt-enable-lpd` (use
@@ -289,9 +298,10 @@ instead of resolving its metadata over the network again.
 | Key | Default | Description |
 |-----|---------|-------------|
 | `rpc-listen-port` | `16800` | RPC server port |
-| `rpc-host` | `127.0.0.1` | RPC bind address (set to `0.0.0.0` for LAN access); a `user.json` key. Also used by the PeerBanHelper listener when that API is enabled |
+| `rpc-host` | `127.0.0.1` | RPC bind address; a `user.json` key. Preferences -> Advanced -> RPC -> **Server Address** offers **This device only** (`127.0.0.1`) and **All network interfaces** (`0.0.0.0`, IPv4 only); any other stored address is shown as a custom entry. With a non-loopback address anyone who knows the secret can add and control downloads from the network, and clients must reach the server by IP address: a request whose `Host` header is a name other than `localhost` or the bind address is refused. Saving a new address restarts the engine, and downloads that were running come back paused. Also used by the PeerBanHelper listener when that API is enabled |
 | `rpc-secret` | generated on first run | RPC authentication token. On first run the engine generates a random 256-bit hex secret and saves it in `system.json` with an `rpc-secret-initialized` marker; a secret you later clear on purpose stays cleared. See [RPC authentication](/docs/architecture/rpc#authentication) |
-| `pbh-enable` | `false` | Start a second JSON-RPC listener in Aria2Next compatibility mode so [PeerBanHelper](https://github.com/PBH-BTN/PeerBanHelper) can monitor and ban BitTorrent peers (engine restart) |
+| `rpc-allow-any-dir` | `false` | Preferences label: **Let RPC clients use any local path**. While off, a JSON-RPC client can save downloads only inside the download folders (`dir`, the `file-category-dirs` folders, and routing-rule folders), an `out` name that leads outside the save folder is refused, and the client cannot change `dir`, `file-category-dirs`, or `task-routing-rules`, or name a local file for the engine to read in `load-cookies`, `netrc-path`, `cookies` (the yt-dlp cookie file), or `sftp-private-key` (a pasted key is fine). A refused call fails with an invalid-params error that mentions this setting. The setting cannot be changed over RPC: use Preferences -> Advanced -> RPC or edit `system.json` (`engine-overrides` skips `rpc-*` keys). The desktop window, the Node.js API, and the engine that `risuko download` starts for itself are not subject to it |
+| `pbh-enable` | `false` | Start a second JSON-RPC listener in Aria2Next compatibility mode so [PeerBanHelper](https://github.com/PBH-BTN/PeerBanHelper) can monitor and ban BitTorrent peers (engine restart). The listener accepts only the calls PeerBanHelper needs: task and peer lists, global stats, the peer blocklist, and reading or changing the overall speed limits and `listen-port` |
 | `pbh-listen-port` | `16801` | PeerBanHelper RPC port (engine restart). In PeerBanHelper, add an Aria2Next downloader pointed at `http://127.0.0.1:<port>/jsonrpc` |
 | `pbh-rpc-secret` | — | Token required as `token:<secret>` on the PeerBanHelper listener (engine restart) |
 
@@ -319,6 +329,8 @@ See the [Task Routing guide](/docs/guides/task-routing).
 ### Completion Scripts
 
 Run a script after every download finishes (success or failure). Per-task overrides are accepted via the desktop app's task options. See the [Completion Scripts guide](/docs/guides/completion-scripts).
+
+In the desktop app a script runs only after you approve its command and arguments in a native confirmation dialog. Approvals are stored per command and arguments pair in `completion-script-approvals.json` in the config directory, and a script that was not approved does not run. On Linux the dialog needs `zenity`; without it scripts run unconfirmed. The engine that `risuko serve` and `risuko download` run has no window to ask in, so it runs the script from `user.json` without confirmation. RPC clients cannot set these options.
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -395,21 +407,6 @@ the task or returns it through RPC.
 
 The old `adc-hub`, `adc-nick`, `gnutella-cache`, and `g2-cache` keys are no longer listed by the app and nothing reads them. Gnutella and G2 downloads connect directly to the peer in the URI, and ADC / DC transfers are not implemented.
 
-### External Engine
-
-By default the desktop app boots an embedded engine in-process. Switch to
-**External Engine** mode to point the UI at a separately running
-`risuko serve` (or any aria2-compatible RPC server). When enabled, the
-embedded engine is **not** started; all `add_uri`, polling, and config writes
-are routed over JSON-RPC.
-
-| Key | Default | Description |
-|-----|---------|-------------|
-| `external-engine-enabled` | `false` | Skip the embedded engine and connect to a remote RPC server instead |
-| `external-engine-host` | — | Hostname or IP of the remote RPC server |
-| `external-engine-port` | `16800` | Port of the remote RPC server |
-| `external-engine-secret` | — | Token to send as `token:<secret>` on each call |
-
 ### Logging
 
 | Key | Default | Description |
@@ -421,10 +418,11 @@ are routed over JSON-RPC.
 
 The following keys are read once when the engine starts. Changing them at
 runtime is accepted (the value is persisted) but does **not** take effect
-until the engine is restarted (Quit & relaunch the desktop app, or restart
-`risuko serve`):
+until the engine is restarted. The desktop app restarts its engine when you
+save one of them in Preferences (downloads that were running come back
+paused); with `risuko serve` or the Node.js API, restart the engine yourself:
 
-`dht-listen-port`, `ed2k-enable-kad`, `ed2k-kad-port`, `ed2k-port`, `listen-port`, `rpc-host`, `rpc-listen-port`,
+`dht-listen-port`, `ed2k-enable-kad`, `ed2k-enable-upload`, `ed2k-kad-port`, `ed2k-port`, `listen-port`, `rpc-host`, `rpc-listen-port`,
 `rpc-secret`, `pbh-enable`, `pbh-listen-port`, `pbh-rpc-secret`,
 `bt-max-peers-per-torrent`, `bt-max-outstanding-per-peer`,
 `bt-ban-corrupt-peers`, `bt-ban-corrupt-strikes`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-enable-lsd`,

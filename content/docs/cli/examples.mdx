@@ -1,6 +1,6 @@
 ---
 title: CLI Examples
-description: "Copy-paste risuko CLI examples: HTTP downloads with proxies, DNS over HTTPS, auth and cookies; magnets and torrents; yt-dlp media; and running a server."
+description: "Copy-paste risuko CLI examples: HTTP downloads with proxies, DNS over HTTPS, auth and cookies; magnets and torrents; creating torrents; yt-dlp media; and running a server."
 ---
 
 ## Basic Downloads
@@ -28,15 +28,18 @@ risuko download https://example.com/file.zip --proxy http://proxy.corp.com:8080
 ### With DNS over HTTPS
 
 ```bash
-risuko config set engine-overrides '{"doh-enable":true,"doh-url":"https://cloudflare-dns.com/dns-query","doh-bootstrap":"1.1.1.1,1.0.0.1"}'
+risuko download https://example.com/file.zip \
+  --doh-url https://cloudflare-dns.com/dns-query \
+  --doh-bootstrap 1.1.1.1,1.0.0.1
 ```
 
-DoH is engine-wide configuration, not a per-download flag. The `doh-*` keys
-(`doh-enable`, `doh-url`, `doh-bootstrap`, `doh-fallback`) are system keys, so
-`risuko config set doh-enable true` alone has no effect; put them in
-`engine-overrides` (as above, which replaces the whole object) or in
-`system.json`. The engine reads them at startup, so restart a running
-`risuko serve` for changes to take effect.
+The flags switch DoH on for the engine while the command runs and restore the previous settings afterwards, so other downloads in the same engine use it for that time too. To keep DoH on, set the `doh-*` keys, which `config set` writes to `system.json`, and restart a running `risuko serve`, which reads them at startup:
+
+```bash
+risuko config set doh-enable true
+risuko config set doh-url https://cloudflare-dns.com/dns-query
+risuko config set doh-bootstrap 1.1.1.1,1.0.0.1
+```
 
 ### With authentication
 
@@ -66,6 +69,49 @@ risuko download "magnet:?xt=urn:btih:abc123..."
 risuko download ./linux-distro.torrent \
   --seed-ratio 2.0 \
   --seed-time 120
+```
+
+## Creating torrents
+
+### From a file
+
+```bash
+# Writes ./ubuntu-24.04.iso.torrent, a v1 and v2 hybrid
+risuko create-torrent ./ubuntu-24.04.iso
+```
+
+### From a folder, with trackers and a web seed
+
+```bash
+risuko create-torrent ./my-release \
+  -a https://tracker.example/announce \
+  -a udp://backup.example:6969/announce \
+  -w https://cdn.example/my-release/ \
+  --piece-size 1M \
+  -o ~/torrents/my-release.torrent
+```
+
+Each `-a` starts a new tracker tier; comma-separate trackers that should share a tier.
+
+### Private v1 torrent
+
+```bash
+risuko create-torrent ./my-release --format v1 --private -s EXAMPLE \
+  -a https://private.example/announce
+```
+
+### Create and start seeding
+
+```bash
+risuko create-torrent ./my-release -a https://tracker.example/announce --seed
+```
+
+With a running engine the task is added there and the command exits. Otherwise a headless engine starts and seeds until you press Ctrl+C.
+
+### Get the magnet link in a script
+
+```bash
+risuko create-torrent ./file.iso --json | jq -r .magnet
 ```
 
 ## Media (yt-dlp)
@@ -110,16 +156,23 @@ risuko status --rpc-port 6800
 
 There is no host flag: the CLI always dials the host from the `rpc-host`
 config key (default `127.0.0.1`), and `serve` binds to it. To reach a server
-from another machine, set `rpc-host` in the config on both ends.
+from another machine, set `rpc-host` to `0.0.0.0` (or the server's own
+address) on the server and to the server's IP address on the client. A host
+name works only if the server's `rpc-host` is that same name.
+
+A running server holds the CLI to its save-folder rule: `-d` has to name a
+folder inside the server's download folders unless its `rpc-allow-any-dir`
+setting is on. Without `-d`, the server chooses the folder itself.
 
 ### With an RPC secret
 
-Set `"rpc-secret": "mysecret"` in `system.json` in the config directory
-(`<OS config dir>/app.risuko.Risuko`, or the legacy `dev.risuko.app` if it already exists; see [Config Directory Locations](/docs/configuration#config-directory-locations)). `risuko config set rpc-secret` writes
-`user.json`, which the engine does not read for this key, and
-`engine-overrides` ignores `*-secret` keys.
+`rpc-secret` is an engine setting, so `config set` writes it to `system.json` in the config directory
+(`<OS config dir>/app.risuko.Risuko`, or the legacy `dev.risuko.app` if it already exists; see [Config Directory Locations](/docs/configuration#config-directory-locations)).
+The engine reads it at startup.
 
 ```bash
+risuko config set rpc-secret mysecret
+
 # `serve` has no --rpc-secret flag; it reads the secret from system.json
 risuko serve
 
@@ -173,11 +226,11 @@ risuko config list
 
 ### Change download directory and max concurrent downloads
 
-`dir` and `max-concurrent-downloads` are system keys, so set them through
-`engine-overrides` (this replaces the whole object) or edit `system.json`:
+Both are engine settings, so `config set` writes them to `system.json` (the output names the file). Restart a running `risuko serve` to apply them:
 
 ```bash
-risuko config set engine-overrides '{"dir":"/home/user/downloads","max-concurrent-downloads":5}'
+risuko config set dir /home/user/downloads
+risuko config set max-concurrent-downloads 5
 ```
 
 ### Check a specific setting
@@ -186,9 +239,22 @@ risuko config set engine-overrides '{"dir":"/home/user/downloads","max-concurren
 risuko config get dir
 ```
 
-`config get` and `config list` show `user.json` layered over `system.json`,
-which is not always what the engine uses; see
-[Configuration](/docs/configuration).
+`config get` and `config list` show `user.json` layered over `system.json`;
+see [Configuration](/docs/configuration) for which keys the engine reads from
+which file.
+
+### Retry failed downloads and run a script on completion
+
+`risuko serve` and the temporary engine started by `download` apply these
+`user.json` settings (see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts)):
+
+```bash
+risuko config set auto-retry true
+risuko config set auto-retry-max-attempts 10
+risuko config set completion-script-enabled true
+risuko config set completion-script-command /usr/local/bin/on-done.sh
+risuko config set completion-script-args "{path} {status}"
+```
 
 ## Scripting
 
@@ -209,6 +275,14 @@ risuko global-stat --json | jq '.downloadSpeed'
 risuko download https://example.com/file.zip && echo "Done!"
 ```
 
+### Remove several downloads
+
+```bash
+risuko remove a1b2c3d4e5f6a7b8 e5f6a7b8c9d0e1f2
+```
+
+Every GID is tried; the command exits 1 if any removal failed.
+
 ### Batch downloads from a file
 
 ```bash
@@ -221,4 +295,5 @@ wait
 
 Run `risuko serve` (or the desktop app) first. With no engine running, each
 invocation starts its own temporary engine, and parallel invocations race for
-the RPC port.
+the RPC port. A running engine applies its save-folder rule to `-d`, so use a
+folder inside its download folders, or drop `-d`.

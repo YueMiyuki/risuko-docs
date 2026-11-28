@@ -1,6 +1,6 @@
 ---
 title: Batch Downloads
-description: "Download many files at once with Risuko: per-URL renames, scheduled starts, queue order and concurrency, URL list files in the CLI, and Node.js batches."
+description: "Download many files at once with Risuko: per-URL renames, mirrors of one file, scheduled starts, queue order and concurrency, URL list files in the CLI, and Node.js batches."
 ---
 
 ## Per-URL Rename Directive
@@ -19,7 +19,7 @@ https://example.com/another.zip
 - Filenames may contain spaces; path separators (`/`, `\`) are rejected —
   the directive is stripped from the line and the URL is used without a
   rename.
-- A per-line `Rename:` always wins over the form-level **Rename** field
+- A per-line `Rename:` always wins over the form-level **File name** field
   (which still supports the index expansion rule, e.g. `file-(01+1).zip`).
 - On a magnet link the rename is passed as the task's `out`, which only
   feeds [task routing](/docs/guides/task-routing); the downloaded files keep
@@ -29,6 +29,55 @@ https://example.com/another.zip
 For `thunder://` links and `curl ...` paste-as-task lines, the directive is
 parsed off the line first; the remaining link or command is decoded
 afterwards.
+
+## Mirrors Of One File
+
+The **Links** tab of the Add Task dialog makes one task per line. To download one
+file from several servers, use one of these instead:
+
+- The **Mirrors** tab. Paste one http(s) URL per line and they all become a single
+  task, named by the **File name** field when you set one. Duplicate lines (ignoring
+  case) are dropped. A line that is not a plain http(s) file link, such as another
+  scheme, a `.m3u8`, `.m3u` or `.nzb` URL, or a link to a media site, is reported
+  as "Not a plain http(s) file link:" and nothing is added until it is removed.
+- The mirror box on a queued link. Expand a link on the **Links** tab and add
+  mirror URLs ("Mirror URL (same file, another server)"). The card then shows
+  "N sources". A mirror must be http(s) and differ from the link itself and from
+  the mirrors already added.
+
+Every link must point to the same file. The first one is the primary: its host
+decides where the task's `Authorization` header and stored browser cookies may
+go.
+
+When the servers support range requests and the file is big enough to split (at
+least twice `min-split-size`, 1 MiB by default), pieces download from all mirrors
+at once. Otherwise Risuko downloads from one mirror at a time and moves to the
+next on an error. When the mirrors are on at least two different hosts or ports:
+
+- Each new connection goes to the mirror with the least load for its measured
+  speed, so faster mirrors carry more of the file.
+- A connection that runs at less than half the speed of the best mirror, while its
+  mirror holds more than its fair share, hands its piece to a faster mirror.
+- A mirror that fails three times in a row, within five minutes, is skipped until
+  the five minutes pass, unless every mirror is failing.
+- Once only the last pieces remain, they go to the fastest mirror, and a piece
+  that is crawling on a slow one is taken over when another mirror would finish
+  it in under half the time.
+
+Setting **Mirror selection** (`uri-selector`, under **Preferences → Advanced →
+HTTP / Network reliability**) to **In order** turns the balancing off:
+connections go to the first mirror in the list that has room. The
+`max-connection-per-server` option caps the connections to each mirror.
+
+Select a task with two or more mirrors in the task list to see one row per
+mirror: its host (with the path when mirrors share a host), the share of the file
+it has delivered, its speed, its connections, and **Failing** or **Not in use**
+when it has none.
+
+The task's `Authorization` header is sent only to mirrors with the same scheme,
+host and port as the first link. Turn on **Send login to all HTTPS mirrors**
+(`send-auth-to-all-mirrors`, in the same section, off by default) to send it to
+every https mirror. It never goes to a plain `http://` mirror.
 
 ## Scheduled Starts
 
@@ -59,7 +108,8 @@ tasks are managed by the torrent engine and are not preempted by this cap.
 ## CLI Batch Downloads
 
 Passing multiple URLs to a single `risuko download` does not batch: the URLs
-are treated as HTTP mirrors of one file. Run one `download` per file instead.
+are treated as HTTP mirrors of one file (see [Mirrors Of One File](#mirrors-of-one-file)).
+Run one `download` per file instead.
 
 ### From a URL List File
 
@@ -181,14 +231,13 @@ await changeGlobalOption({
 
 ## Global Speed Limiting via CLI
 
-Engine-wide keys set from the CLI must go inside the `engine-overrides`
-object — `risuko config set` writes to the user config, and the engine only
-reads keys like `max-overall-download-limit` from there via
-`engine-overrides`. The value is picked up the next time the engine starts.
+`risuko config set` writes engine keys such as `max-overall-download-limit` to
+`system.json`, where the engine reads them. The value is picked up the next time
+the engine starts (see [`config set`](/docs/cli/commands#config-set)).
 
 ```bash
-# Set global speed limit (K/M suffixes supported)
-risuko config set engine-overrides '{"max-overall-download-limit": "50M"}'
+# Set global speed limit (K/M/G suffixes supported)
+risuko config set max-overall-download-limit 50M
 
 # Connection count is per download (default 16)
 risuko download https://example.com/file.zip -t 8

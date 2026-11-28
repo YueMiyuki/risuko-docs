@@ -18,9 +18,9 @@ The CLI and Node.js API do not yet expose sink management.
 | Protocol | Notes |
 |----------|-------|
 | **WebDAV** | Single `PUT` per file with optional Basic auth. Supports skipping TLS verification for self-signed homelab servers. Issues `MKCOL` for missing parent directories. |
-| **S3 (and compatible)** | SigV4 with `UNSIGNED-PAYLOAD`. Files up to 5 GiB use a single `PUT`; larger files are sent through a 3-step multipart pipeline (Initiate → `UploadPart` × N → Complete) with a 64 MiB default part size and a best-effort `DELETE` to abort orphaned uploads on failure. Tested against AWS S3, MinIO, Backblaze B2 (S3 API), Cloudflare R2, Wasabi, and Garage. Supports both virtual-hosted and path-style addressing. |
-| **SFTP** | SSH File Transfer Protocol via `russh` + `russh-sftp`. Authenticates with the private key first, falling back to the password (PEM-encoded OpenSSH or PKCS#1; RSA keys sign with `rsa-sha2`). Server host keys are pinned on first use (TOFU) and stored in `<OS config dir>/risuko/sftp_known_hosts.json`; subsequent mismatches are refused. |
-| **FTP / FTPS** | Plain FTP or implicit-TLS FTPS via `suppaftp`. Anonymous mode is automatic when no username is supplied. Optional `insecure` flag skips TLS certificate verification. |
+| **S3 (and compatible)** | SigV4 with `UNSIGNED-PAYLOAD`. Files up to 128 MiB use a single `PUT`; larger files use a 3-step multipart upload (Initiate → `UploadPart` × N → Complete) with 64 MiB parts (larger for very big files, to stay under 10,000 parts), four parts in flight at once, and a best-effort `DELETE` to abort orphaned uploads on failure. Tested against AWS S3, MinIO, Backblaze B2 (S3 API), Cloudflare R2, Wasabi, and Garage. Supports both virtual-hosted and path-style addressing. |
+| **SFTP** | SSH File Transfer Protocol via `russh` + `russh-sftp`. Authenticates with the private key first, falling back to the password (PEM-encoded OpenSSH or PKCS#1; RSA keys sign with `rsa-sha2`). Server host keys are pinned on first use (TOFU) and stored in `<OS config dir>/risuko/sftp_known_hosts.json`; subsequent mismatches are refused, and so is every connection while that file exists but cannot be read, until it is repaired or removed. Files are written to `<name>.part` and renamed when the transfer completes. |
+| **FTP / FTPS** | Plain FTP, implicit FTPS (port `990`), or explicit FTPS (`AUTH TLS` on any other port) via `suppaftp`. Anonymous mode is automatic when no username is supplied. Optional `insecure` flag skips TLS certificate verification. Passive-mode data connections go to the address you connected to rather than the one in the server's reply, which keeps servers behind NAT working. Files are written to `<name>.part` and renamed when the transfer completes. |
 
 ## Sink Configuration
 
@@ -69,7 +69,7 @@ protocol-specific config, a post-upload action, and an optional move target.
 | `username` | no | Defaults to `anonymous` |
 | `password` | no | Defaults to `risuko@` when empty (anonymous convention). Persisted in the OS keychain |
 | `basePath` | no | Remote base directory (created on demand) |
-| `secure` | no | When true, connects with implicit TLS (FTPS) |
+| `secure` | no | When true, uses FTPS: implicit TLS on port `990`, explicit TLS (`AUTH TLS`) on any other port |
 | `insecure` | no | Skip TLS certificate verification when `secure` is enabled |
 
 ## Post-Upload Actions
@@ -111,12 +111,9 @@ A rule with no fields matches everything. Disabled rules are skipped.
 ## Concurrency
 
 The upload manager runs a bounded job queue with a default concurrency of
-**2**. You can change the limit (clamped to `1..=16`) with the
-`set_upload_max_concurrency` Tauri command; Preferences has no control for it
-yet. The new value is persisted and applied live: the manager swaps in a fresh
-`tokio::Semaphore` and closes the previous one, so queued workers wake on
-the old semaphore and re-acquire on the new one. In-flight jobs keep their
-existing permit and finish under the previous limit.
+**2**. The limit is stored with the sinks as `max_concurrency` (clamped to
+`1..=16`) and read when the app starts, but nothing in the app changes it:
+there is no preference or command for it, so uploads run two at a time.
 
 ## Job Lifecycle
 
@@ -139,14 +136,34 @@ Jobs can be cancelled at any point, including while still queued. Only the
 most recent 200 finished jobs (complete / failed / cancelled) are kept;
 older ones are pruned. Queued and active jobs are never evicted.
 
+## Retries
+
+A failed upload is attempted up to three times in all, waiting 2 s and then 4 s
+between attempts, and only when the failure could go away by itself:
+
+| Retried | Fails at once |
+|---------|---------------|
+| WebDAV and S3 replies with status `408`, `429` or `5xx` | Any other HTTP status, such as `401`, `403` or `404` |
+| Dropped connections, timeouts, and uploads that move no data for 180 s | A cancelled job, or a local file that is missing or unreadable |
+| FTP `4xx` replies | FTP `5xx` replies, TLS errors and invalid addresses |
+| SFTP dropped connections | SFTP server refusals (permission denied, no such file, and similar), a rejected login, a host key that does not match, or a host-key file that cannot be read |
+
+An S3 multipart upload also tries each part up to three times (waiting 1 s, then
+2 s) before the failure counts against the job's attempts.
+
 ## Test Connectivity
 
 Every sink implements a quick `test()` round-trip:
 
 - **WebDAV** — `OPTIONS` against the base URL (a missing `DAV:` header is
   only logged as a warning)
-- **S3** — signed `HEAD` against the bucket root; both `200` and `403` pass
-  (`403` means the endpoint and credentials work but `ListBucket` is denied)
+- **S3** — signed `HEAD` against the bucket root. A success passes. On `403`,
+  Risuko repeats the request as a signed `GET` and fails with "S3 credentials
+  rejected" when the error names a bad key, signature, token or clock
+  (`InvalidAccessKeyId`, `SignatureDoesNotMatch`, `InvalidToken`, `ExpiredToken`,
+  `AuthorizationHeaderMalformed`, `RequestTimeTooSkewed`). Any other `403`, such as
+  `AccessDenied`, passes: the endpoint and credentials work but `ListBucket` is
+  denied
 - **SFTP** — connect, authenticate, and stat the base path (or `/` when
   blank); a missing directory still passes
 - **FTP** — connect + login + `PWD`
@@ -157,7 +174,12 @@ Use the **Test** button in the sink form to verify credentials before saving.
 
 Non-secret state — sinks, rules, the default-sink id, and the concurrency
 setting — is persisted under the `upload-sinks` key via the same
-`StorageBackend` trait used by RSS.
+`StorageBackend` trait used by RSS. In the desktop app that is the
+`upload-sinks` file in the app data directory, written atomically and, on Unix,
+readable only by your account. A file that cannot be parsed is moved aside as
+`upload-sinks.corrupt-<timestamp>`, and data that is valid JSON but not valid sink
+data is copied to `upload-sinks.unreadable-<hash>`, before Risuko carries on with
+no sinks, so a damaged store is never silently lost.
 
 Secrets (WebDAV / FTP / SFTP passwords, SFTP private keys, S3 secret access
 keys) are stored separately in the OS keychain under the
@@ -166,8 +188,9 @@ Secret Service. Each sink id is one keychain entry whose value is a JSON
 object containing only the sensitive fields.
 
 When the OS keychain is unavailable (headless Linux without D-Bus, sandboxed
-environments, etc.) the engine falls back to a durable secret map embedded
-in the `upload-sinks` blob so secrets still survive restarts. On startup the
-app rehydrates each sink's secrets from the vault — or from the local
-fallback when the vault has no entry — back into the in-memory
-`UploadSinkManager`.
+environments, etc.) or a keychain write fails, the engine falls back to a durable
+secret map embedded in the `upload-sinks` blob so secrets still survive restarts.
+Once a secret reaches the keychain again, its fallback copy is removed. On startup
+the app rehydrates each sink's secrets back into the in-memory
+`UploadSinkManager`, taking the local fallback copy when there is one and the
+keychain entry otherwise.

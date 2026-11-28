@@ -7,7 +7,7 @@ Risuko uses numeric error codes to identify download failures. Each error code b
 
 When a download fails, the error code and a human-readable message are stored on the task and displayed in the UI. In the task's JSON representation they appear as `errorCode` (the code as a string, e.g. `"315"`) and `errorMessage`; both are omitted when the task has no error and cleared when it restarts.
 
-Codes are assigned by pattern-matching the failure message text; network patterns are checked before HTTP ones, so a message such as "504 Gateway Timeout" is classified as 203, not 305. Messages that match no pattern fall back to code 100. Code 900 is the exception: the engine sets it directly.
+Codes are assigned by pattern-matching the failure message text; network patterns are checked before HTTP ones, so a message such as "504 Gateway Timeout" is classified as 203, not 305. Words inside URLs are ignored, and yt-dlp (media) tasks use their own 54x patterns instead of the HTTP ones, apart from 404. Messages that match no pattern fall back to code 100. Two codes are set directly instead of by matching: 900, when the BitTorrent engine is unavailable, and 206, when a change to the P2P proxy could not be applied to running tasks.
 
 ## Error Code Ranges
 
@@ -37,8 +37,8 @@ Codes are assigned by pattern-matching the failure message text; network pattern
 | <span id="202" />202 | Connection Reset | The connection was reset by the remote host during transfer. |
 | <span id="203" />203 | Connection Timeout | The connection timed out before a response was received. |
 | <span id="204" />204 | Network Unreachable | No network route to the host. Check your internet connection. |
-| <span id="205" />205 | TLS Handshake Failed | SSL/TLS negotiation failed. The server's certificate may be invalid or the TLS version unsupported. |
-| <span id="206" />206 | Proxy Connection Failed | Could not connect through the configured proxy server. |
+| <span id="205" />205 | TLS Handshake Failed | SSL/TLS negotiation failed. The server's certificate may be invalid or the TLS version unsupported. For HTTPS, FTPS and NNTP over TLS, Risuko trusts its bundled root certificates and the operating system's certificate store, so a certificate that fails here is trusted by neither. |
+| <span id="206" />206 | Proxy Connection Failed | Could not connect through the configured proxy server. Also set on tasks that were paused because a changed P2P proxy setting could not be applied (message: "P2P proxy reload failed: …"). |
 
 ## HTTP Errors (3xx)
 
@@ -49,10 +49,10 @@ Codes are assigned by pattern-matching the failure message text; network pattern
 | <span id="302" />302 | Not Found | HTTP 404 — The requested file does not exist on the server. |
 | <span id="303" />303 | Range Not Satisfiable | HTTP 416 — The server cannot fulfill the byte range request. The file may have changed. |
 | <span id="304" />304 | Too Many Requests | HTTP 429 — Rate limited by the server. Try again later. |
-| <span id="305" />305 | Server Error | HTTP 500, 502, or another server-side error (503 maps to its own code). |
+| <span id="305" />305 | Server Error | HTTP 500 or 502, or a message containing "server error" or "5xx" (503 maps to its own code). |
 | <span id="306" />306 | Service Unavailable | HTTP 503 — The server is temporarily unavailable. |
 | <span id="307" />307 | Redirect Loop | Too many HTTP redirects were followed. |
-| <span id="308" />308 | Response Error | An unspecified HTTP response error. |
+| <span id="308" />308 | Response Error | An HTTP response error that matched no more specific code (HTTP and HLS tasks only). |
 | <span id="315" />315 | Cloudflare Challenge | Cloudflare bot-protection detected on a 403/503/429 response. Import browser cookies to bypass — see the [Browser Cookies guide](/docs/guides/browser-cookies). |
 
 ## File System Errors (4xx)
@@ -84,9 +84,9 @@ Codes are assigned by pattern-matching the failure message text; network pattern
 
 | Code | Name | Description |
 |------|------|-------------|
-| <span id="520" />520 | Parse Failed | Failed to parse the M3U8 playlist. The URL may not point to a valid HLS stream. |
+| <span id="520" />520 | Parse Failed | Failed to parse the M3U8 playlist. The URL may not point to a valid HLS stream. Playlists that use fMP4/CMAF segments (`EXT-X-MAP`) are rejected with this code too. |
 | <span id="521" />521 | Segment Failed | One or more video segments failed to download. |
-| <span id="522" />522 | Decrypt Failed | Failed to decrypt an encrypted HLS segment (AES-128). |
+| <span id="522" />522 | Decrypt Failed | Failed to decrypt an encrypted HLS segment (AES-128). Playlists that use SAMPLE-AES, or an AES-128 key Risuko cannot use (a non-default key format, no key URI or an invalid IV), are rejected with this code too. |
 
 ### FTP / SFTP
 
@@ -103,10 +103,10 @@ Codes are assigned by pattern-matching the failure message text; network pattern
 | Code | Name | Description |
 |------|------|-------------|
 | <span id="550" />550 | Usenet Authentication Failed | The NNTP provider rejected the configured credentials or the profile requires credentials that are not available in the local keychain. |
-| <span id="551" />551 | Usenet Article Unavailable | A required article is missing or unavailable from the provider. Risuko can try another enabled provider, but the task fails when no provider can supply the required article. |
+| <span id="551" />551 | Usenet Article Unavailable | A required article is missing or unavailable from the provider. Risuko can try another enabled provider, including one that is in its 60-second cooldown after an earlier failure, but the task fails when no provider can supply the required article. |
 | <span id="552" />552 | Unsafe Archive Input | Risuko rejected an unsafe archive or PAR2 path, link, special file, or name. The input was kept for inspection. |
 | <span id="553" />553 | Archive Safety Limit Exceeded | Processing exceeded a configured archive or PAR2 safety limit, such as entry count, expanded size, compression ratio, free-space reserve, or active time. |
-| <span id="554" />554 | PAR2 Repair Failed | PAR2 could not reconstruct the missing or damaged files because recovery data was missing, invalid, or insufficient. Partial files are kept. |
+| <span id="554" />554 | PAR2 Repair Failed | PAR2 could not reconstruct the missing or damaged files because recovery data was missing, invalid, or insufficient, or because no complete recovery set covers the incomplete files (a post with several recovery sets is repaired set by set). Partial files are kept. |
 
 ### Media (yt-dlp)
 
@@ -133,6 +133,10 @@ Codes are assigned by pattern-matching the failure message text; network pattern
 - **4xx File system errors**: Ensure the download directory exists and has write permissions.
 - **5xx Protocol errors**: Check protocol-specific settings (trackers, credentials, etc.).
 
+### Auto-retry
+
+With auto-retry on, an errored task is retried up to `auto-retry-max-attempts` times (default `5`, `0` means no limit). Codes that a retry cannot fix are never retried: 300, 301, 302, 315, 400, 401, 502, 530, 531, 533, 534, 540, 541, 542, 550, 551, 552, 553 and 554. A task that fails with 315 opens the Cloudflare dialog in the desktop app instead. A headless engine started from the command line applies the same retry rules.
+
 ### Usenet Errors
 
 - **550**: Open **Preferences > Usenet**, confirm the provider host, port, security mode, and authentication details, then use **Test**. Credentials are stored in the local OS keychain and are not synchronized.
@@ -142,4 +146,4 @@ Codes are assigned by pattern-matching the failure message text; network pattern
 
 ### Viewing Logs
 
-For detailed error information, check the application log files. The log directory is shown under **Preferences > Advanced > App log path**. New files are rotated daily and named `risuko.YYYY-MM-DD.log`; older installations may still contain readable legacy files named `risuko.log.YYYY-MM-DD`.
+For detailed error information, check the application log files. The log directory is shown under **Preferences > Advanced > App log path**. New files are rotated daily and named `risuko.YYYY-MM-DD.log`; older installations may still contain readable legacy files named `risuko.log.YYYY-MM-DD`. URLs in info and warn lines are reduced to scheme, host, port and path: user info, query strings and fragments are removed, and magnet links are reduced to the info-hash and a tracker count. Debug logs can contain full URLs.

@@ -37,6 +37,12 @@ by content filename. The engine then walks the configured rules:
    [`file-category-dirs`](/docs/configuration#storage).
 3. **Default** — falls back to the global `dir` setting.
 
+A task that sets its own `dir` to something other than the global `dir` keeps
+that directory. Rules and the category fallback then only supply the tag, so a
+folder picked in the Add Task dialog is never replaced. Torrents you create and
+seed from the original files are not routed at all: they keep their folder and
+get no tag.
+
 A rule whose `dir` is empty after trimming is skipped even when its pattern
 matches — its label is not applied, and evaluation continues with the
 remaining rules and fallbacks.
@@ -85,8 +91,16 @@ The same operations are exposed over JSON-RPC for headless setups:
 | `risuko.removeRoutingRule` | Delete a rule by `id` |
 | `risuko.resolveRouting` | Preview the `{ tag, dir }` decision for a given filename without creating a task |
 
-Each method is also reachable under the `aria2.` prefix. When `rpc-secret`
-is set, prepend `token:<secret>` as the first param.
+Each method is also reachable under the `aria2.` prefix. The engine generates an
+`rpc-secret` on first run, so prepend `token:<secret>` as the first param
+unless you cleared it (see [RPC authentication](/docs/architecture/rpc#authentication)).
+
+`addRoutingRule` and `updateRoutingRule` refuse a rule whose `dir` is outside the
+download folders (the global `dir` and the `file-category-dirs` folders),
+unless the system option `rpc-allow-any-dir` ("Let RPC clients use any local
+path", off by default and not settable over RPC) is on. An update that leaves the
+stored `dir` unchanged is not checked. Setting `task-routing-rules` itself
+through `changeGlobalOption` is refused under the same rule.
 
 Rule changes made over RPC update the running engine only — they are not
 written back to `user.json`, so they are lost on restart. To persist rules,
@@ -100,7 +114,7 @@ curl -X POST http://localhost:16800/jsonrpc \
     "jsonrpc": "2.0",
     "id": "1",
     "method": "risuko.resolveRouting",
-    "params": ["awesome-show.S01E03.1080p.mkv"]
+    "params": ["token:<secret>", "awesome-show.S01E03.1080p.mkv"]
   }'
 ```
 

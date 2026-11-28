@@ -12,7 +12,7 @@ icon: Code
 npm install @risuko/risuko-js
 ```
 
-Requires Node.js 22 or later. Pre-built binaries cover macOS, Linux (glibc), and Windows on x64 and arm64.
+Requires Node.js 22 or later (the main package and each platform package declare `engines.node` as `>= 22`). Pre-built binaries cover macOS, Linux (glibc), and Windows on x64 and arm64.
 
 The package is CommonJS, so ESM code imports the default export and destructures the functions from it; named imports such as `import { startEngine } from "@risuko/risuko-js"` fail with a `SyntaxError`.
 
@@ -29,7 +29,7 @@ The API is organized into six areas:
 | [Options](/docs/node-api/options) | `getOption`, `getGlobalOption`, `changeOption`, `changeGlobalOption` |
 | [Session](/docs/node-api/engine#session-management) | `saveSession`, `purgeDownloadResult`, `removeDownloadResult` |
 
-Some engine features have no Node binding and are only reachable over [JSON-RPC](/docs/architecture/rpc) (start the engine with `enableRpc`): `addMedia`, `addMetalink`, `addNzb`, `changePosition`, `getServers`, `forcePause`/`forcePauseAll`, `forceRemove`, the routing-rule methods, and `setBtPeerBlocklist`.
+Some engine features have no Node binding and are only reachable over [JSON-RPC](/docs/architecture/rpc) (start the engine with `enableRpc`): `addMedia`, `addMetalink`, `addNzb`, `changePosition`, `getServers`, `forcePause`/`forcePauseAll`, `forceRemove`, the routing-rule methods, and `setBtPeerBlocklist`. Creating torrents and Risuko Share are exposed through neither the Node API nor JSON-RPC: they are part of the desktop app, and torrent creation is also the `create-torrent` command of the `risuko` CLI.
 
 ## Quick Example
 

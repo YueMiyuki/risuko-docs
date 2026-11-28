@@ -53,13 +53,13 @@ configuration.
 ## P2P proxy
 
 Enable **P2P proxy** separately. It covers BitTorrent peers, HTTP and UDP
-tracker announces, DHT, µTP, eD2K server/peer connections and Kad, plus
-the Gnutella, G2, and giFT handlers. LSD multicast and UPnP stay on the
-local network.
+tracker announces, WebSeed requests, DHT, µTP, eD2K server/peer connections
+and Kad, plus the Gnutella, G2, and giFT handlers. LSD multicast and UPnP /
+NAT-PMP port forwarding stay on the local network.
 
 | Field | Used for |
 | --- | --- |
-| **TCP proxy server** / **TCP proxy bypass** | TCP peer connections, HTTP tracker announces, eD2K TCP, Gnutella/G2/giFT |
+| **TCP proxy server** / **TCP proxy bypass** | TCP peer connections, HTTP tracker announces, WebSeed requests, eD2K TCP, Gnutella/G2/giFT |
 | **UDP proxy server** / **UDP proxy bypass** | DHT, UDP trackers, µTP, and eMule Kad. Leave blank to reuse the TCP P2P route |
 
 SOCKS5 or SOCKS5H is required for DHT, UDP trackers, µTP, and Kad. An HTTP
@@ -77,6 +77,19 @@ destinations outside the UDP bypass list are blocked until a SOCKS5/SOCKS5H
 UDP route is configured.
 </Callout>
 
+BitTorrent WebSeed mirrors are never reached at loopback, private, link-local,
+shared (carrier-grade NAT), or multicast addresses. Through a `socks5://` proxy
+Risuko resolves the mirror's name itself, checks the address, and sends that
+address to the proxy. A `socks5h://` or `http://` proxy resolves the name
+remotely, so there only the URL's host is checked. See
+[WebSeeds](/docs/guides/torrent#webseeds).
+
+eD2K uploads keep listening on `ed2k-port` while a P2P proxy is set. Their
+server announcements and outbound peer connections go through the proxy, and
+the Kad UDP port is not advertised while a proxy is in use. Changing the P2P
+proxy restarts the eD2K listener, and an invalid P2P proxy URL leaves eD2K
+uploads off.
+
 ## Proxy URL
 
 The scheme is required. Risuko accepts `http`, `socks5`, and `socks5h`:
@@ -85,13 +98,14 @@ The scheme is required. Risuko accepts `http`, `socks5`, and `socks5h`:
 http://proxy.example.com:8080
 socks5://127.0.0.1:1080
 socks5h://gateway.example.com:1080
+socks5://[2001:db8::1]:1080
 ```
 
 `http://` uses an HTTP proxy (including CONNECT for HTTPS destinations).
 `socks5://` resolves the destination hostname locally; `socks5h://` sends the
 hostname to the proxy for remote resolution. Usernames and passwords may be
 included in the URL and must be percent-encoded when they contain reserved URL
-characters.
+characters. An IPv6 proxy address goes in brackets, as in the last example.
 
 `https://` proxy endpoints, SOCKS4, and SOCKS4A are not supported. They are
 rejected as invalid rather than silently converted to a direct connection.
@@ -111,7 +125,7 @@ bypass list.
 
 | Entry | Matches |
 | --- | --- |
-| `example.com` | `example.com` and all subdomains, but not `notexample.com` |
+| `example.com` | `example.com` and all subdomains, but not `notexample.com`. Host rules never match an IP literal |
 | `.example.com` | Same host/subdomain match; the leading dot is normalized away |
 | `example.com:8080` | That host and its subdomains on port 8080 |
 | `192.168.1.5` | The IPv4 literal |
@@ -126,9 +140,10 @@ closing bracket (`[fd00::]/8:8443`).
 Loopback is not bypassed implicitly: `localhost`, its subdomains, and
 IPv4/IPv6 loopback literals go through the proxy unless they are listed. Add
 `localhost,127.0.0.0/8,::1` to **Bypass** to reach local services directly.
-Invalid entries, such as `example.com:nope` or an out-of-range CIDR prefix, are
-ignored. CIDR entries match a destination written as an IP literal; Risuko
-does not resolve a hostname before comparing it to a CIDR rule.
+Invalid entries, such as `example.com:nope`, an out-of-range CIDR prefix, or a
+number-only entry like `10`, are ignored. CIDR entries match a destination
+written as an IP literal; Risuko does not resolve a hostname before comparing it
+to a CIDR rule.
 
 The HTTP profile's bypass list is used by every selected HTTP scope. Native
 HTTP paths evaluate it for each request; update checks evaluate it when

@@ -291,7 +291,7 @@ const FEATURES: {
   },
   {
     title: "BitTorrent",
-    text: "Hybrid v1+v2 torrents, WebSeed mirrors, magnets, and seeding controls.",
+    text: "Create and download v1, v2 and hybrid torrents, with WebSeed mirrors, magnets, and seeding controls.",
     href: "/docs/guides/torrent",
     parts: ["handlers"],
   },
@@ -303,7 +303,7 @@ const FEATURES: {
   },
   {
     title: "Completion scripts",
-    text: "Run a script the moment a download finishes.",
+    text: "Run a script you have approved the moment a download finishes.",
     href: "/docs/guides/completion-scripts",
     parts: ["queue"],
   },
@@ -396,15 +396,15 @@ function Sections() {
         id="share"
         no="04"
         eyebrow="Risuko Share"
-        title="Send a download to any of your devices"
+        title="Send files between your devices"
         parts={["share"]}
-        lede="Push a task from your laptop straight to your phone, or pull a finished file down anywhere. Share syncs through your Risuko account and keeps every device on the same queue."
+        lede="Send files and folders straight from one device to another with a short code or a link. Transfers are peer-to-peer and end-to-end encrypted, and the file never passes through Risuko’s servers."
       >
         <Tag>Requires login</Tag>
         <VideoPlate
           src="/showcases/file-share.mp4"
           poster="/showcases/file-share-poster.jpg"
-          label="Screen recording: sending a download to another device with Risuko Share"
+          label="Screen recording: sending a file to another device with Risuko Share"
         />
         <TextLink href="/docs/guides/share">How Risuko Share works</TextLink>
       </Section>
@@ -477,7 +477,7 @@ function Sections() {
       >
         <Ticks
           items={[
-            "Configurable listen port and secret token",
+            "Configurable listen address, port and secret token",
             "Works with existing Aria2 front-ends and tooling",
             "One-click “Copy RPC URL” and secret manual",
           ]}
@@ -570,7 +570,7 @@ function Sections() {
         title="Install Risuko your way"
         reference="Fig. 1 — assembled"
         reassemble
-        lede="Homebrew, npm, or a signed binary for macOS, Windows, Linux, and Android. Every release is published to GitHub with checksums and signatures."
+        lede="Homebrew, npm, or a direct download for macOS, Windows, Linux, and Android. Every release is published to GitHub with checksums and signatures."
       >
         <div className="installs">
           {INSTALLS.map((group) => (

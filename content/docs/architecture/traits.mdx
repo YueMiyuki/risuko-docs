@@ -3,7 +3,7 @@ title: Trait System
 description: How Risuko decouples the engine from runtime environments using Rust traits.
 ---
 
-The engine uses three traits (defined in `risuko-engine/src/traits.rs`) to abstract away environment-specific behavior. The desktop app provides Tauri-backed implementations in `src-tauri/src/bridge.rs`; the CLI and Node.js bindings bypass the traits and drive `TaskManager` and `EventBroadcaster` directly.
+The engine uses three traits (defined in `risuko-engine/src/traits.rs`) to abstract away environment-specific behavior. The desktop app provides Tauri-backed implementations in `src-tauri/risuko-tauri/src/bridge.rs`; the CLI and Node.js bindings bypass the traits and run the engine through `StandaloneEngine` (`risuko-engine/src/standalone.rs`), which creates the `TaskManager`, the `EventBroadcaster` and the RPC server itself.
 
 ## ConfigDirProvider
 
@@ -21,7 +21,7 @@ The consumer is `ConfigManager::new(&dyn ConfigDirProvider)`. `ConfigManager::wi
 
 | Implementation | Used By | Behavior |
 |---------------|---------|----------|
-| `TauriConfigDir` | Desktop App (`src/bridge.rs`) | `AppHandle::path().app_config_dir()`, resolved once at construction |
+| `TauriConfigDir` | Desktop App (`risuko-tauri/src/bridge.rs`) | `AppHandle::path().app_config_dir()`, resolved once at construction |
 
 ### Default directory (CLI, NAPI)
 
@@ -53,10 +53,10 @@ pub trait EventSink: Send + Sync {
 
 | Implementation | Used By | Behavior |
 |---------------|---------|----------|
-| `NoopEventSink` | Desktop app bootstrap (`AppState::new` constructs a `NoopEventSink` internally and builds `RssManager` / `UploadSinkManager` with it as a placeholder sink), engine tests | Discards events silently |
-| `TauriEventSink` | Desktop App (`src/bridge.rs`) | Calls `AppHandle::emit()` to webview |
+| `NoopEventSink` | Desktop app bootstrap (`AppState::new` constructs a `NoopEventSink` internally and builds `UploadSinkManager` with it as a placeholder sink), engine tests | Discards events silently |
+| `TauriEventSink` | Desktop App (`risuko-tauri/src/bridge.rs`) | Calls `AppHandle::emit()` to webview and logs a warning if the emit fails |
 
-After `AppState` is built, the desktop app swaps the upload manager's bootstrap sink for the live `TauriEventSink` via `UploadSinkManager::set_event_sink`. `RssManager` keeps the no-op sink, so its events are discarded. The Node.js bindings and the standalone CLI use the `EventBroadcaster` instead of constructing an `EventSink`: the NAPI `on_event` calls `events.subscribe()` and forwards each `EngineEvent` to a JS callback through a `ThreadsafeFunction`, while the CLI hands the broadcaster to its `RpcServer`, whose WebSocket handler subscribes and relays events to RPC clients.
+After `AppState` is built, the desktop app swaps the upload manager's bootstrap sink for the live `TauriEventSink` via `UploadSinkManager::set_event_sink`. `RssManager` takes no event sink. The Node.js bindings and the standalone CLI use the `EventBroadcaster` that `StandaloneEngine` creates instead of constructing an `EventSink`: the NAPI `on_event` calls `events.subscribe()` and forwards each `EngineEvent` to a JS callback through a `ThreadsafeFunction`, while the CLI hands the broadcaster to its `RpcServer`, whose WebSocket handler subscribes and relays events to RPC clients.
 
 ### NoopEventSink
 
@@ -84,7 +84,9 @@ pub trait StorageBackend: Send + Sync {
 | Implementation | Used By | Behavior |
 |---------------|---------|----------|
 | `FileStorage` | Engine tests; available to embedders via `FileStorage::new(dir)` | Pretty-printed `{key}.json` files in a directory; keys are validated against path traversal; writes are atomic (unique 0600 temp file + fsync + rename + directory fsync); `new` prunes stale temp files older than 24 hours left by dead processes |
-| `TauriStorage` | Desktop App (`src/bridge.rs`) | Wraps `tauri_plugin_store`; each key is a store file with the value under its `"data"` entry |
+| `TauriStorage` | Desktop App (`risuko-tauri/src/bridge.rs`) | Plain files in `AppHandle::path().app_data_dir()`, one per key and named exactly like the key (no extension), each holding `{ "data": <value> }`; keys with path separators, NUL, `.` or `..` are rejected; writes are atomic like `FileStorage`'s; a file that cannot be parsed is renamed to `{key}.corrupt-<unix seconds>` and `load` returns an error, so it is never overwritten; files written by the earlier `tauri_plugin_store` backend still load |
+
+`risuko_engine::traits` also exports two helpers. `write_file_atomically(path, data)` is what both implementations use for their writes. `keep_unreadable_copy(storage, key, value)` is called by `RssManager`, `UploadSinkManager` and `DownloadStatsManager` when a stored value cannot be parsed: it saves the raw value under `{key}.unreadable-<16 hex digits>` (the first 8 bytes of its SHA-256), so the same bad value is kept once and a later save of fresh state cannot overwrite it.
 
 The CLI and Node.js bindings do not construct `RssManager`, `UploadSinkManager`, or `DownloadStatsManager`, so they never use a `StorageBackend`.
 
@@ -145,23 +147,23 @@ impl StorageBackend for FileStorage {
 
 ## How the Engine Uses Traits
 
-`RssManager` and `UploadSinkManager` are constructed from `dyn` trait objects today, and `DownloadStatsManager` takes a `dyn StorageBackend`; `ConfigManager` takes a `&dyn ConfigDirProvider`; `TaskManager` takes a concrete `EventBroadcaster` and a `&Path` for the config directory:
+`RssManager` and `DownloadStatsManager` take a `dyn StorageBackend`, `UploadSinkManager` takes a `dyn StorageBackend` and a `dyn EventSink`; `ConfigManager` takes a `&dyn ConfigDirProvider`; `TaskManager` takes a concrete `EventBroadcaster` and a `&Path` for the config directory:
 
 ```rust
-// Desktop app setup (simplified, src-tauri/src/lib.rs and src-tauri/src/state.rs)
+// Desktop app setup (simplified, src-tauri/risuko-tauri/src/lib.rs and src-tauri/risuko-tauri/src/state.rs)
 let config_dir_provider = bridge::TauriConfigDir::new(handle);
 let event_sink: Arc<dyn EventSink> = Arc::new(bridge::TauriEventSink::new(handle));
 let storage: Arc<dyn StorageBackend> = Arc::new(bridge::TauriStorage::new(handle));
 
 let config = ConfigManager::new(&config_dir_provider)?;
 
-// AppState::new builds the RSS and upload managers with a NoopEventSink placeholder
+// AppState::new builds the upload manager with a NoopEventSink placeholder
 let noop: Arc<dyn EventSink> = Arc::new(NoopEventSink);
-let rss = RssManager::new(storage.clone(), noop.clone());
+let rss = RssManager::new(storage.clone());
 let stats = DownloadStatsManager::new(storage.clone());
 let upload_sinks = UploadSinkManager::new(storage, noop);
 
-// Only the upload manager is switched to the live sink; RssManager keeps the no-op one
+// The upload manager is then switched to the live sink
 upload_sinks.set_event_sink(event_sink.clone());
 
 // The engine gets its own ConfigManager for the same directory
@@ -169,7 +171,7 @@ let engine_config = ConfigManager::with_dir(config_dir)?;
 start_engine(&engine_config, event_sink, Some(upload_sinks)).await?;
 ```
 
-Inside `start_engine` (`engine/mod.rs`), an event bridge subscribes to the `EventBroadcaster` and forwards each `EngineEvent` to the `EventSink` as `engine:*` events. Consumers that bypass `start_engine` wire the `EventBroadcaster` themselves — NAPI subscribes via `events.subscribe()` and forwards each `EngineEvent` to a JS callback, while the CLI passes the broadcaster to its `RpcServer`, which subscribes and relays events to RPC clients; the trait surface only matters for `ConfigManager`, `RssManager`, `UploadSinkManager`, `DownloadStatsManager`, and for `start_engine` in `engine/mod.rs`.
+Inside `start_engine` (`engine/mod.rs`), an event bridge subscribes to the `EventBroadcaster` and forwards each `EngineEvent` to the `EventSink` as `engine:download-start`, `engine:download-pause`, `engine:download-stop`, `engine:download-complete`, `engine:download-error` and `engine:bt-download-complete`. The payload matches the RPC notification params: the `gid`, plus `seeded` or `seeding` on the two completion events. A second task emits `engine:task-list-changed` (an empty payload, at most once a second) whenever tasks are added or removed. Consumers that bypass `start_engine` use `StandaloneEngine`, which passes its own `EventBroadcaster` to its `RpcServer` — NAPI also subscribes via `events.subscribe()` and forwards each `EngineEvent` to a JS callback, while the CLI's `RpcServer` subscribes and relays events to RPC clients; the trait surface only matters for `ConfigManager`, `RssManager`, `UploadSinkManager`, `DownloadStatsManager`, and for `start_engine` in `engine/mod.rs`.
 
 ## Custom Implementations
 

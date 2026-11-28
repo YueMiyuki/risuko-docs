@@ -13,13 +13,14 @@ an installed browser — no manual cookie export required.
 When Risuko receives a response that carries Cloudflare headers (`cf-ray`,
 `server: cloudflare`, or `cf-mitigated: challenge`) on a 403/503/429 status,
 it raises [error code 315](/docs/reference/error-codes) and shows the
-**Cloudflare Challenge** dialog.
+**Cloudflare protection blocked the download** dialog.
 
 The dialog lets you:
 
 1. Pick an installed browser (Chrome, Firefox, Edge, Brave, Arc, Safari, etc.)
 2. Open the blocked URL in that browser and solve the challenge
-3. Preview which cookies will be imported for the blocked host
+3. Preview which cookies will be imported for the blocked host (the preview lists
+   cookie names, never values)
 4. Confirm the User-Agent and retry the download with the imported cookies.
    `cf_clearance` is bound to the User-Agent that solved the challenge, so the
    dialog requires one — use **Detect from browser** to capture the exact
@@ -29,6 +30,10 @@ Cookies are stored per-host in `browser_cookies.json` inside the app config
 directory and are automatically applied to future downloads from the same host
 (including subdomains). Cookies or a User-Agent set on the task itself always
 win; the store only fills in what is absent.
+
+The engine applies stored cookies to HTTP, HLS (M3U8) and media tasks, using the
+host of the task's first link. Requests to any other host, such as a mirror,
+never get them, and cookies marked Secure are not sent over plain `http://`.
 
 ## Supported Browsers
 
@@ -70,6 +75,10 @@ the dialog. Checking **Don't ask again for this domain** suppresses the dialog
 for that host until the app restarts; blocked tasks then fail with a plain
 error message.
 
+**I've solved it, retry** imports the cookies again, saves them to the store, and
+restarts the task so the engine applies them. For that retry the task's own
+Cookie option is dropped in favour of the stored cookies.
+
 If a retry with imported cookies is blocked again, the dialog re-opens with a
 warning: some sites also fingerprint the TLS handshake or HTTP/2 settings,
 which `cf_clearance` alone cannot pass.
@@ -78,8 +87,9 @@ which `cf_clearance` alone cannot pass.
 
 The Add Task dialog has an **Import from browser** button next to the Cookie
 field. It lists the same browsers, extracts the cookies matching the entered
-URL, fills the field with the resulting `Cookie` header, and saves the entry
-to the cookie store.
+URL, and saves the entry to the cookie store. The engine stores and applies the
+cookie values itself, so they are not copied into the Cookie field. When the
+User-Agent field is empty, it is filled with the browser's User-Agent.
 
 ## Programmatic Access
 
@@ -92,24 +102,26 @@ import { invoke } from "@tauri-apps/api/core";
 const browsers = await invoke("list_browsers_cmd");
 // [{ id: "chrome", name: "Google Chrome", available: true, userAgent: "..." }, ...]
 
-// Import cookies for a URL from a specific browser
+// Import cookies for a URL (http or https only) from a specific browser
 const result = await invoke("import_browser_cookies", {
   browser: "chrome",
   url: "https://example.com/file.zip",
   persist: true, // save to the cookie store (default: true)
   userAgent: "Mozilla/5.0 ...", // optional; falls back to the browser's default UA
 });
-// { host, userAgent, cookieHeader, count, hasCfClearance, cookieNames, cookies }
-// Fails with "ELEVATION_REQUIRED" for Chrome 130+ app-bound cookies on Windows;
-// retry with import_browser_cookies_elevated (same arguments), which relaunches
-// Risuko with administrator rights via a UAC prompt.
+// { host, userAgent, count, hasCfClearance, cookieNames, cookies }
+// cookies lists { name, domain, path, secure, httpOnly, expires } without values
+// Fails with "APP_BOUND_COOKIES_UNSUPPORTED" on Windows when none of the host's
+// cookies can be read because they use app-bound encryption (Chrome, Edge and
+// Brave 127+).
 
 // Capture the default browser's real User-Agent (opens a one-shot
 // localhost page in the browser; times out after 60 s)
 const { userAgent } = await invoke("capture_user_agent");
 
-// Re-queue an HTTP task with this cookie and User-Agent (an empty field keeps
-// the task's current value)
+// Re-queue an unfinished HTTP task. A non-empty cookie replaces the task's
+// Cookie option; leave it empty to drop the task's own cookie so the stored
+// cookies for its host apply. An empty userAgent keeps the task's current value
 await invoke("retry_with_cookies", {
   gid: "abc123",
   payload: {
@@ -129,6 +141,15 @@ await invoke("delete_cookie_entry", { host: "example.com" });
 await invoke("clear_cookie_entries");
 ```
 
+## Cookie Files Over JSON-RPC
+
+A task added or changed over JSON-RPC cannot make the engine read a local cookie
+file. The `load-cookies` option (a Netscape `cookies.txt`) and the `cookies`
+option used by media tasks are refused with an error, unless the system option
+`rpc-allow-any-dir` (**Let RPC clients use any local path**) is on. It is off by
+default and cannot be changed over RPC. A literal cookie string in the `cookie`
+option is not affected, and neither are cookies saved from a browser.
+
 ## Notes
 
 - Cookie values are stored in plaintext in `browser_cookies.json`. They are
@@ -136,8 +157,11 @@ await invoke("clear_cookie_entries");
   directly on your machine.
 - Reading Chromium-family cookies on macOS decrypts them with the browser's
   Safe Storage key, which triggers an OS keychain prompt on first use.
-- On Windows, Chrome 130+ protects cookies with app-bound encryption;
-  importing them requires administrator approval (UAC).
+- On Windows, Chrome, Edge and Brave 127+ protect cookies with app-bound
+  encryption that only the browser itself can undo, so Risuko cannot read them.
+  When none of a host's cookies are readable, the import fails with a message that
+  suggests Firefox or a `cookies.txt` file under **Preferences → Advanced →
+  Cookies**.
 - The `cf_clearance` cookie has a short TTL (typically 30 minutes to a few
   hours). If a previously working download starts failing again with error 315,
   re-import cookies from the browser after visiting the site manually.

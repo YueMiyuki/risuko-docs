@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: "Install the risuko command-line tool, run downloads from your terminal, control a running engine over JSON-RPC, or start it headless with risuko serve."
+description: "Install the risuko command-line tool, run downloads from your terminal, create .torrent files, control a running engine over JSON-RPC, or start it headless with risuko serve."
 icon: Terminal
 ---
 
@@ -19,6 +19,8 @@ brew install yuemiyuki/risuko/risuko-cli
 ```
 
 Or download standalone binaries from the [download page](/download) or [GitHub Releases](https://github.com/YueMiyuki/risuko/releases).
+
+The npm package needs Node.js 18 or later. On Debian, Ubuntu and Fedora you can also install the `risuko-cli` package from the APT and DNF repositories; there the command is `risuko-cli`, because `risuko` is the desktop app (see [Installation](/docs/getting-started/installation#cli)). The Linux binaries (standalone, npm and APT/DNF) are built against glibc 2.17, so they also run on older distributions.
 
 ## Usage
 
@@ -45,18 +47,25 @@ risuko <command> [options]
 | [`rss`](/docs/cli/commands#rss) | Manage RSS feed subscriptions |
 | [`serve`](/docs/cli/commands#serve) | Start headless engine (RPC server only) |
 | [`shutdown`](/docs/cli/commands#shutdown) | Request engine shutdown via RPC |
+| [`create-torrent`](/docs/cli/commands#create-torrent) | Create a `.torrent` file from a file or folder, optionally seeding it |
 
 ## Global Behavior
 
-- The CLI connects to the engine's JSON-RPC server (default port `16800`); the exceptions are `config`, which reads and writes the local config files directly, and `serve`, which starts the engine itself
-- If no engine is running, the `download` command starts a temporary headless engine on `--rpc-port` and stops it when the download finishes
-- The CLI dials the `rpc-host` config value; a wildcard host (`0.0.0.0`, `::`) is dialled as `127.0.0.1`
-- Use `--rpc-port` on most commands to connect to a non-default port
+- The CLI connects to the engine's JSON-RPC server (default port `16800`); the exceptions are `config`, which reads and writes the local config files directly, `serve`, which starts the engine itself, and `create-torrent`, which only talks to an engine when you pass `--seed`
+- If no engine is running, the `download` command starts a temporary headless engine on `--rpc-port` and stops it when the download finishes. Like `serve`, that engine retries failed downloads and runs the completion script according to `user.json` (see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts))
+- The port comes only from `--rpc-port` (default `16800`), on the commands that take it and on `serve`; the `rpc-listen-port` config value is not consulted
+- The CLI dials the `rpc-host` config value; a wildcard host (`0.0.0.0`, `::`) or an empty one is dialled as `127.0.0.1`
 - Use `--rpc-secret` to pass an authentication token when the engine has `rpc-secret` configured; if omitted, the CLI falls back to the `rpc-secret` value from `system.json` in the config directory (generated on first run, see [RPC authentication](/docs/architecture/rpc#authentication))
 - If the running engine rejects the secret, the CLI reports the authentication failure ("A Risuko instance is running but rejected the RPC secret…") instead of starting a second engine; pass the right `--rpc-secret` or check `rpc-secret` in `system.json`
-- Use `--json` for machine-readable output on `download`, `status`, `global-stat`, `files`, `peers`, `config list`, and `rss list`; `pause-all`, `resume-all`, `purge`, and `shutdown` accept the flag but ignore it
-- Errors print `Error: <message>` to stderr and exit with status 1; `remove` exits 0 even if some GIDs fail
+- An engine that is already running (the desktop app or `risuko serve`) treats the CLI like any other RPC client, so `download --dir` and `create-torrent --seed` must stay inside its download folders, and `--out` must not lead outside the save folder, unless its `rpc-allow-any-dir` setting is on (see [`download`](/docs/cli/commands#download)). The temporary engine started by `download` has no such limit
+- Use `--json` for machine-readable output on `download`, `status`, `global-stat`, `files`, `peers`, `create-torrent`, `config list`, and `rss list`; `pause-all`, `resume-all`, `purge`, and `shutdown` accept the flag but ignore it
+- Errors print `Error: <message>` to stderr and exit with status 1. `remove` tries every GID it is given and then exits 1 if any of them failed
+- Ctrl+C (and `SIGTERM` on Unix) during `download` or `serve` stops an engine the command started, after saving its session; a second signal exits immediately
 - `RUST_LOG` overrides the log level
+
+## Desktop app binary
+
+The desktop app's own executable also works as a command-line tool when its first argument is `download`, `status`, `pause`, `resume`, `remove`, `serve`, `help`, `--help` or `--version`; anything else opens the app. These six commands take the same options as above, including `--doh-url`, `--doh-bootstrap` and `serve --verbose`. It has no `config`, `files`, `peers`, `create-torrent` or the other commands. It uses the desktop app's config directory, and unlike the standalone CLI it refuses to start an engine whose download folder it cannot create.
 
 <Cards>
   <Card title="Command Reference" href="/docs/cli/commands" />

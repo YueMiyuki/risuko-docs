@@ -21,7 +21,7 @@ function onEvent(
 ): Promise<void>;
 ```
 
-`onEvent` returns a Promise that rejects with `Engine not running` if the engine has not been started. Only one callback can be registered at a time: calling `onEvent` again replaces the previous callback, and there is no unsubscribe function. Each event carries only the event name and the gid — use `tellStatus(gid)` for anything else. If the callback falls behind the internal event buffer (256 events), older events are dropped.
+`onEvent` returns a Promise that rejects with `Engine not running` if the engine has not been started. Only one callback can be registered at a time: calling `onEvent` again replaces the previous callback, and there is no unsubscribe function. The subscription ends when the engine stops, so call `onEvent` again after each `startEngine`. Each event carries only the event name and the gid — use `tellStatus(gid)` for anything else. Events pass through a 4096-event buffer; if more than that pile up before the engine forwards them, the oldest are dropped. Deliveries to your callback are queued without a limit.
 
 <Callout type="warn">
 Call `onEvent` after `startEngine` but before adding downloads to avoid missing events.
@@ -43,15 +43,17 @@ Fired when a download is removed with `remove(gid)`.
 
 ### risuko.onDownloadComplete
 
-Fired when a download finishes successfully.
+Fired when a download finishes successfully. For a torrent or an eD2K download that seeds, it fires when the seeding goal is met, or when you end seeding with [`changeOption`](/docs/node-api/options#changeable-options), not when the data finishes downloading.
 
 ### risuko.onDownloadError
 
-Fired when a download encounters an error. Use `tellStatus(gid)` to get the error details.
+Fired when a download encounters an error. Use `tellStatus(gid)` to get the error details. A torrent also fires it when its data can't be written to disk, or, while seeding, repeatedly can't be read; the task moves to `error` and `unpause` retries it.
 
 ### risuko.onBtDownloadComplete
 
-Fired when a BitTorrent download finishes downloading (but may still be seeding). This is distinct from `onDownloadComplete`, which fires once seeding is also done — or immediately after this event if no seeding goal is configured.
+Fired when a BitTorrent download finishes downloading (but may still be seeding). This is distinct from `onDownloadComplete`, which fires once seeding is also done — or immediately after this event if no seeding goal is configured. An eD2K download that goes on to seed fires it too; one with no seeding goal fires only `onDownloadComplete`.
+
+The engine's JSON-RPC notifications add a flag to the completion events (`seeding` on this one, `seeded` on `onDownloadComplete`), but `onEvent` passes only the name and the gid. To find out whether a task is seeding, check `tellStatus(gid)`: `seeder` is `"true"` while it seeds.
 
 ## Examples
 
@@ -130,6 +132,8 @@ await onEvent(async (event, gid) => {
   }
 });
 ```
+
+The Node engine does not retry failed downloads on its own; see [Retrying Failed Downloads](/docs/node-api/examples#retrying-failed-downloads).
 
 ### Torrent seeding events
 

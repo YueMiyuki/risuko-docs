@@ -13,7 +13,7 @@ Risuko can run as a headless download server, accepting commands over JSON-RPC. 
 risuko serve --rpc-port 16800
 ```
 
-`serve` runs in the foreground until it receives Ctrl+C or an RPC `risuko.shutdown` request. `--rpc-port` defaults to `16800`; pass `-v`/`--verbose` for debug logging. There is no `--rpc-secret` flag — the server reads its secret from config (see [Remote Access](#remote-access)). When `pbh-enable` is set in config, a second Aria2Next-compat RPC for PeerBanHelper is bound to `pbh-listen-port` on the same `rpc-host`.
+`serve` runs in the foreground until it receives Ctrl+C, `SIGTERM` (Unix) or an RPC `risuko.shutdown` request, then saves the session and exits; a second signal exits immediately. `--rpc-port` defaults to `16800`; pass `-v`/`--verbose` for debug logging. There is no `--rpc-secret` flag — the server reads its secret from config (see [Remote Access](#remote-access)). When `pbh-enable` is set in config, a second Aria2Next-compat RPC for PeerBanHelper is bound to `pbh-listen-port` on the same `rpc-host`. It also retries failed downloads and runs a completion script when configured (see [Auto-retry and completion scripts](#auto-retry-and-completion-scripts)). The desktop app's own binary accepts the same `serve` command; see [CLI](/docs/cli#desktop-app-binary).
 
 ### Via Node.js
 
@@ -34,6 +34,8 @@ process.on("SIGINT", async () => {
   process.exit(0);
 });
 ```
+
+The Node.js API needs Node.js 22 or later. Unlike `risuko serve`, an engine started this way does not apply the auto-retry or completion script settings.
 
 ## Controlling the Server
 
@@ -57,8 +59,10 @@ risuko shutdown --rpc-port 16800
 ```bash
 curl -X POST http://localhost:16800/jsonrpc \
   -H "Content-Type: application/json" \
-  -d '{"jsonrpc":"2.0","id":"1","method":"risuko.addUri","params":[["https://example.com/file.zip"]]}'
+  -d '{"jsonrpc":"2.0","id":"1","method":"risuko.addUri","params":["token:YOUR_SECRET",["https://example.com/file.zip"]]}'
 ```
+
+Replace `YOUR_SECRET` with the `rpc-secret` from `system.json`; the engine generates one on first run (see [Remote Access](#remote-access)).
 
 ### From Node.js (RPC client)
 
@@ -66,19 +70,66 @@ You can also write a custom JSON-RPC client to talk to a remote server. The [RPC
 
 ## Remote Access
 
-The RPC server binds to `127.0.0.1` by default and only accepts local connections. To accept connections from other machines, set `rpc-host`:
+The RPC server binds to `127.0.0.1` by default and only accepts local connections. To accept connections from other machines, set `rpc-host` and restart the server:
 
 ```bash
 risuko config set rpc-host 0.0.0.0
 ```
 
-Once the server is reachable from the network, make sure an authentication secret is set. On first run the engine generates a random one and saves it in `system.json`; to choose your own, edit that file directly. The engine reads `rpc-secret` from `system.json` in the config directory — `risuko config set` writes to `user.json`, which the engine ignores for this key:
+Remote clients have to address the server by IP address, or by the exact host name set as `rpc-host`. Any other `Host` header is rejected with `403 Forbidden` to block DNS rebinding (see [RPC Protocol](/docs/architecture/rpc#connection)).
+
+Once the server is reachable from the network, make sure an authentication secret is set. On first run the engine generates a random one and saves it in `system.json`; to choose your own, set it and restart the server:
+
+```bash
+risuko config set rpc-secret choose-a-secret
+```
+
+`rpc-secret` is an engine setting, so `config set` writes it to `system.json`, where the engine reads it. Editing `system.json` directly works too:
 
 ```json
 { "rpc-secret": "choose-a-secret" }
 ```
 
 CLI clients then pass `--rpc-secret <secret>`; raw JSON-RPC clients prepend `"token:<secret>"` to the `params` array (see [RPC Protocol](/docs/architecture/rpc)).
+
+### Save locations
+
+An RPC client (the CLI against a running server, curl, a web UI) can only save into the server's download folder (`dir`), its subfolders, its category folders and its task-routing folders. A task that names another `dir`, or an `out` that leads outside the save folder, is refused, and so is changing the folder settings themselves over RPC. The same rule stops RPC clients from naming local cookie, netrc and SSH key files for the server to read.
+
+`rpc-allow-any-dir` lifts it. It is off by default, it cannot be changed over RPC, and the server reads it at startup:
+
+```bash
+risuko config set rpc-allow-any-dir true
+```
+
+The temporary engine that `risuko download` starts for itself is not subject to the rule.
+
+## Auto-retry and completion scripts
+
+`risuko serve`, and the temporary engine that `risuko download` starts, apply two settings the desktop app otherwise handles in its window. They come from `user.json` and are read once at startup:
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `auto-retry` | `false` | Resume a task that failed |
+| `auto-retry-interval` | `5` | Delay before a retry, in seconds (1–300) |
+| `auto-retry-strategy` | `static` | `static` keeps the delay; `exponential` doubles it with each attempt, up to 15 minutes |
+| `auto-retry-max-attempts` | `5` | Retries before giving up; `0` means no limit (capped at 1000) |
+| `completion-script-enabled` | `false` | Run the completion script |
+| `completion-script-command` | — | Absolute path to the executable |
+| `completion-script-args` | — | Argument template, split on whitespace; `{path}`, `{hash}` and `{status}` are replaced |
+| `completion-script-timeout-ms` | `30000` | The script is killed after this long (1000–300000) |
+
+```bash
+risuko config set auto-retry true
+risuko config set completion-script-enabled true
+risuko config set completion-script-command /usr/local/bin/on-done.sh
+risuko config set completion-script-args "{path} {status}"
+```
+
+- Errors that a retry cannot fix are never retried: codes 300, 301, 302, 315, 400, 401, 502, 530, 531, 533, 534, 540 to 542 and 550 to 554 (see [Error Codes](/docs/reference/error-codes)).
+- The script runs when a task completes (for a torrent, when its download finishes, not when seeding ends) and whenever a task fails. `{status}` and `RISUKO_STATUS` are `complete` or `error`, and the task's path and info hash are also passed as `RISUKO_PATH` and `RISUKO_HASH`. See [Completion Scripts](/docs/guides/completion-scripts) for the placeholders. Only these global settings apply; per-task overrides do not.
+- The desktop app asks you to approve a script before it first runs. A headless engine has no window to ask in and runs whatever `user.json` names, so keep that file writable only by the account that runs the server. RPC clients cannot set script options.
+- Retries and script runs are logged at `info` (`[auto-retry]`, `[completion-script]`).
 
 ## Running as a systemd Service
 
@@ -103,6 +154,8 @@ sudo systemctl enable risuko
 sudo systemctl start risuko
 ```
 
+`systemctl stop` sends `SIGTERM`, which `serve` handles like Ctrl+C: it saves the session and exits. If you installed the `risuko-cli` package from the APT or DNF repository, the binary is `/usr/bin/risuko-cli`.
+
 ## Docker
 
 ```dockerfile
@@ -117,6 +170,8 @@ VOLUME ["/downloads", "/config"]
 
 CMD ["risuko", "serve", "--rpc-port", "16800"]
 ```
+
+Use the Linux build of the CLI. It is built against glibc 2.17, so it runs on Debian-based images like this one and on older glibc distributions; the release binaries are not built for musl-based images such as Alpine.
 
 `XDG_CONFIG_HOME=/config` places the config directory at `/config/app.risuko.Risuko` on a fresh install (the standalone CLI and the app binary both use it). Only if a legacy `/config/dev.risuko.app` directory already exists, the standalone CLI keeps using that instead (the app binary does so only when `app.risuko.Risuko` is absent). Create two files there before starting the container. `system.json` holds `dir`, which points downloads at the volume, and `rpc-secret`. `user.json` holds `rpc-host`, which must be `0.0.0.0`. `rpc-host` is a user key: without `user.json` its default `127.0.0.1` overrides `system.json`, binding the container's loopback so the published port never reaches the server. Missing keys are filled from defaults.
 
@@ -141,10 +196,10 @@ docker run -d \
 
 ## Session Persistence
 
-The engine automatically saves session state every 30 seconds and on shutdown. When restarted:
+The engine automatically saves session state every 30 seconds, about a second after tasks are added or change state, and on shutdown. When restarted:
 
 - Completed downloads are remembered
-- Active downloads resume from where they left off
+- Downloads that were running come back paused; resuming one continues from where it left off
 - Configuration persists in the config directory
 
 The default config directory depends on the deployment method:

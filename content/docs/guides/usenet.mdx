@@ -15,7 +15,10 @@ task name; when the NZB has no title, Risuko uses the first file name.
 
 The app also accepts an HTTP(S) URL whose path ends in `.nzb`. Risuko fetches
 the manifest before creating the task. The URL is used only for ingestion and
-is not stored in the task. NZB imports are limited to 16 MiB.
+is not stored in the task. NZB imports are limited to 16 MiB and 100,000 files.
+
+Output file names come from each file's subject line. When a subject quotes a
+release title and then names the file after a dash, Risuko uses the file name.
 
 <Callout type="info">
 Configure at least one enabled provider profile before starting an NZB task.
@@ -57,6 +60,11 @@ The method returns a GID. It does not accept a URL or credentials. Configure
 provider credentials in the app's Provider Profiles editor so Risuko can keep
 them in the operating system keychain.
 
+Unless **Let RPC clients use any local path** is on (**Preferences > Advanced > RPC**),
+`dir` has to be inside the download folders, and `out` cannot be an absolute path
+or contain `..`; otherwise the call is refused. The switch cannot be turned on
+over RPC.
+
 ## Provider Profiles
 
 Open **Preferences > Usenet** to add a profile. A profile contains one NNTP
@@ -72,20 +80,24 @@ endpoint and these non-secret fields:
 | Priority | Lower numbers are tried first; equal priorities share work |
 | Maximum connections | Per-profile connection cap, from 1 to 128 in the app. Articles are fetched over several connections to the provider in parallel, up to this cap, and each connection pipelines up to 3 article requests. A missing article fails only that article |
 
-Risuko validates TLS certificates and hostnames with the normal system trust
-roots. STARTTLS begins as a plain NNTP connection, issues `STARTTLS`, and then
-performs the certificate-validated TLS handshake. Plain NNTP is disabled unless
+Risuko validates TLS certificates and hostnames against the bundled Mozilla
+root certificates plus the certificates your operating system trusts. STARTTLS
+begins as a plain NNTP connection, issues `STARTTLS`, and then performs the
+certificate-validated TLS handshake. Plain NNTP is disabled unless
 you explicitly acknowledge the warning for that profile. Plain connections do
 not protect credentials or article data.
 
 When several profiles are enabled, Risuko keeps the priority order and retries
-recoverable connection failures on another profile. New work rotates across
-equal-priority profiles, while a task retains a provider that continues to
-serve articles successfully. A missing article is treated as an article-level
-problem, so it does not mark the whole provider unhealthy. Other temporary
-failures place a provider in a short health cooldown before retrying it. The
-profile **Test** action checks the connection and server capabilities using the
-same connection cap as downloads.
+recoverable connection failures on another profile. Temporary server faults
+(NNTP 400, 401, 403, 502, and 503 responses) count as recoverable. New work
+rotates across equal-priority profiles, while a task retains a provider that
+continues to serve articles successfully. A missing article is treated as an
+article-level problem, so it does not mark the whole provider unhealthy. Other
+temporary failures place a provider in a short health cooldown before retrying
+it. Before Risuko reports an article as missing, it also asks any provider that
+is in a cooldown, so a backup provider that briefly failed is still used to
+fill gaps. The profile **Test** action checks the connection and server
+capabilities using the same connection cap as downloads.
 
 Removing a profile also removes its saved credentials from the local keychain.
 Existing tasks keep their profile reference, but they cannot run until that
@@ -106,10 +118,22 @@ state. Progress counts NZB article bytes. A successful PAR2 repair can finish a
 file even when some source articles were unavailable, so the task reaches 100
 percent only after the repaired outputs have been verified.
 
+A download that finishes with a caveat carries a `usenetWarning` code in its
+status, and the task details show it as a warning. The codes are
+`par2-unverified`, `archive-cleanup-unsupported`, and `cleanup-incomplete`; the
+sections below say when each appears.
+
+Before a file is extended to the size its post declares, Risuko checks the free
+space of the destination and fails the task with
+`not enough free space to assemble a <n>-byte file` when the growth would not
+fit.
+
 Risuko writes partial outputs and atomic `*.resume.json` sidecars. The sidecar
 contains a manifest fingerprint and segment receipts, not credentials. Pause,
 cancel, a provider failure, or an application restart leaves enough state for a
-later retry. Output names use the normal collision-renaming rules.
+later retry. Output names use the normal collision-renaming rules. A task that
+finishes successfully drops its article list from the task record to keep the
+session file small.
 
 ## PAR2 Repair and Error 554
 
@@ -117,6 +141,17 @@ Risuko performs PAR2 verification and repair in process. It stages repaired
 files in a private directory and promotes them only after a second verification
 pass. Missing parity, malformed parity, cancellation, safety-limit failures,
 and insufficient recovery all keep the available partial files.
+
+A post can carry several independent PAR2 recovery sets, for example one per
+episode of a season. Risuko groups the parity files by recovery set and verifies
+and repairs each set's files on its own. When more than one set is short of
+recovery blocks, the numbers in the error below are totals across those sets.
+
+PAR2 needs every file name in the post to be unique, ignoring case. When two
+names collide and every file arrived complete, the download still finishes with
+the `par2-unverified` warning ("the PAR2 check was skipped because some file
+names in this post are identical"), and the PAR2 files are not cleaned up. When a
+file needs repair, the task fails because PAR2 cannot run.
 
 Error `554` means that the PAR2 set cannot recover the missing data. For example:
 
@@ -202,18 +237,21 @@ these global or per-task modes:
 
 The app lists `delete-par2-and-archives` but keeps it disabled; the engine
 accepts it as an alias for `delete-par2-and-volumes`. Because the current
-worker does not extract archives, it treats both as `delete-par2`. Risuko never
-deletes the task manifest
-or resume sidecars as part of cleanup. On a read-only destination, a cleanup
-failure does not turn an otherwise verified download into a retryable transfer
-failure.
+worker does not extract archives, it treats both as `delete-par2` and the task
+carries the `archive-cleanup-unsupported` warning. Risuko never deletes the task
+manifest or resume sidecars as part of cleanup. On a read-only destination, a
+cleanup failure does not turn an otherwise verified download into a retryable
+transfer failure; the task finishes with the `cleanup-incomplete` warning
+instead.
 
 ## Cloud Sync and Secrets
 
 The `usenet` sync category contains provider metadata, archive limits, the
-cleanup default, and the `usenet-limits-adjusted` marker. Profiles merge by
-stable profile ID and `updatedAt`; deletion tombstones are retained so a removed
-profile does not reappear on another device.
+cleanup default, the NZB body timeout, and the `usenet-limits-adjusted` marker.
+Profiles merge by stable profile ID. A profile changed on this device since the
+last sync is kept, and when sync cannot tell what changed, the newer `updatedAt`
+wins. Deletion tombstones are retained so a removed profile does not reappear on
+another device.
 
 The sync payload never contains usernames, passwords, archive passwords,
 provider health or cooldown state, task-specific overrides, article IDs, or

@@ -50,7 +50,8 @@ type PartId = PartOf<typeof DRAWING>;
 const releasesUrl = `https://github.com/${gitConfig.user}/${gitConfig.repo}/releases`;
 
 const HINTS: Partial<Record<PlatformId, string>> = {
-  macos: "Not sure which chip you have? Apple menu → About This Mac.",
+  macos:
+    "Not sure which chip you have? Apple menu → About This Mac. If macOS blocks the first launch, choose Open Anyway in System Settings → Privacy & Security.",
   windows:
     "The installer sets Risuko up for your account only. The portable build runs without installing.",
   linux:

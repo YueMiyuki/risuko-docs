@@ -1,6 +1,6 @@
 ---
 title: Command Reference
-description: "Every risuko CLI command with its options and output: download, status, pause and resume, files and peers, config, rss, serve and shutdown."
+description: "Every risuko CLI command with its options and output: download, status, pause and resume, files and peers, config, rss, serve, shutdown and create-torrent."
 ---
 
 ## download
@@ -11,26 +11,28 @@ Download a file from a URL, magnet link, or local `.torrent` file.
 risuko download <url>... [options]
 ```
 
-If no running engine is detected, a temporary headless instance is started automatically and stopped when the download finishes.
+If no running engine is detected, a temporary headless instance is started automatically and stopped when the download finishes. Like `serve`, it retries failed downloads and runs the completion script according to `user.json` (see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts)).
 
-The command waits until the task ends. It exits 0 on completion, or 1 with `Download failed: <message>` or `Download was removed`. If seeding is configured (`--seed-ratio`, `--seed-time`, or `keep-seeding`), a torrent stays active until its seeding goal is met, so the command blocks until then. With `--json` it prints one JSON status object per line every 500 ms instead of a progress bar.
+The command waits until the task ends. It exits 0 on completion, or 1 with `Download failed: <message>` or `Download was removed`. If seeding is configured (`--seed-ratio`, `--seed-time`, or `keep-seeding`), a torrent stays active until its seeding goal is met, so the command blocks until then. With `--json` it prints one JSON status object per line, once a second, instead of a progress bar. Ctrl+C (or `SIGTERM` on Unix) stops the command with exit status 1: a temporary engine saves its session first, while a running engine keeps the task.
 
 ### Arguments
 
 | Argument | Description |
 |----------|-------------|
-| `url...` | URL(s), a magnet link, or a path to a `.torrent` file. Multiple URLs are treated as HTTP mirrors of the same file. The CLI rejects extra inputs alongside a local `.torrent` file, a media-host URL, or `--ytdlp`; if a magnet is mixed with other URLs, the engine keeps only the magnet. A `.torrent` is detected only when the path ends in `.torrent` and exists locally; a remote `.torrent` URL downloads as a plain file |
+| `url...` | URL(s), a magnet link, or a path to a `.torrent` file. Multiple URLs are treated as HTTP mirrors of the same file, and the engine spreads the connections across them by measured speed. An `Authorization` header goes only to mirrors on the first URL's scheme, host and port, plus `https` mirrors elsewhere when the `send-auth-to-all-mirrors` setting is on. The CLI rejects extra inputs alongside a local `.torrent` file, a media-host URL, or `--ytdlp`; if a magnet is mixed with other URLs, the engine keeps only the magnet. A `.torrent` is detected only when the path ends in `.torrent` and exists locally; a remote `.torrent` URL downloads as a plain file |
 
 ### Options
 
 | Option | Short | Default | Description |
 |--------|-------|---------|-------------|
 | `--threads` | `-t` | `16` | Number of connections per download |
-| `--dir` | `-d` | — | Download directory |
+| `--dir` | `-d` | — | Download directory; a relative path is resolved against the current directory. A running engine may refuse folders outside its download folders (see below) |
 | `--out` | `-o` | — | Output filename |
 | `--header` | `-H` | — | HTTP header (repeatable) |
 | `--user-agent` | — | — | User agent string |
 | `--proxy` | — | — | Proxy server URL |
+| `--doh-url` | — | — | DNS-over-HTTPS endpoint URL; turns DoH on while the command runs |
+| `--doh-bootstrap` | — | — | Bootstrap IP addresses for the DoH endpoint, comma separated |
 | `--referer` | — | — | HTTP referer |
 | `--cookie` | — | — | Cookie string, sent as a `Cookie` header (ignored if a `-H` header already sets one) |
 | `--media-format` | — | — | Media format selector passed to yt-dlp (alias: `--youtube-format`) |
@@ -40,6 +42,12 @@ The command waits until the task ends. It exits 0 on completion, or 1 with `Down
 | `--rpc-port` | — | `16800` | RPC port to connect to |
 | `--rpc-secret` | — | — | RPC authentication token |
 | `--json` | — | — | Output as JSON |
+
+`--doh-url` and `--doh-bootstrap` change the engine's DoH settings while the command runs and restore the previous values when it ends. DoH is engine-wide, so other downloads running in the same engine use it for that time too. `--doh-url` without `--doh-bootstrap` clears the bootstrap addresses, and `--doh-bootstrap` on its own only sets them without turning DoH on. To keep DoH on, set `doh-enable`, `doh-url` and `doh-bootstrap` with [`config set`](#config-set).
+
+<Callout type="warn">
+An engine that is already running (the desktop app or `risuko serve`) treats the CLI like any other RPC client. `--dir` has to be inside the engine's download folder, one of its category folders or a task-routing folder, and `--out` must not lead outside the save folder. Otherwise the engine refuses the task with an error such as `Saving to <dir> is not allowed for RPC clients`. To lift the rule, turn on **Let RPC clients use any local path** in the app's advanced settings, or set `rpc-allow-any-dir` to `true` in the engine's `system.json` and restart it; the setting cannot be changed over RPC. The temporary engine that `download` starts for itself has no such limit.
+</Callout>
 
 ### Examples
 
@@ -55,6 +63,9 @@ risuko download ./ubuntu-24.04.torrent --seed-ratio 1.0 --seed-time 60
 
 # With authentication header
 risuko download https://example.com/private.zip -H "Authorization: Bearer token"
+
+# Resolve names through DNS over HTTPS for this download
+risuko download https://example.com/file.zip --doh-url https://cloudflare-dns.com/dns-query --doh-bootstrap 1.1.1.1,1.0.0.1
 
 # Media download via yt-dlp with a format selector
 risuko download https://example.com/watch?v=abc --ytdlp --media-format "bestvideo+bestaudio"
@@ -94,9 +105,9 @@ e5f6a7b8c9d0e1f2   waiting    archlinux-2024.04.01-x86_...        0.0%          
 c9d0e1f2a1b2c3d4   complete   node-v22.0.0.tar.gz               100.0%            -    89.4 MB
 ```
 
-The table lists all active tasks plus at most 100 waiting and 100 stopped tasks.
+The table lists every active, waiting and stopped task (the waiting and stopped lists are fetched 100 at a time until none are left), or prints `No downloads.` when there are none.
 
-With `--gid`, shows detailed information for a single task.
+With `--gid`, shows the GID, name, status, size, completed size, download and upload speed of a single task, plus its error message if it failed.
 
 ---
 
@@ -128,7 +139,7 @@ Remove one or more downloads from the engine. Active downloads are stopped first
 risuko remove <gid>... [--rpc-port PORT] [--rpc-secret SECRET]
 ```
 
-Multiple GIDs can be passed in a single invocation.
+Multiple GIDs can be passed in a single invocation. Each one is tried even if an earlier one fails; a failure prints `Failed to remove <gid>: <error>` to stderr, and the command exits 1 with `<n> removal(s) failed` once all have been tried.
 
 ---
 
@@ -220,19 +231,22 @@ Prints the value from `user.json` layered over `system.json`. An unknown key pri
 risuko config set <key> <value>
 ```
 
-The value is parsed as JSON; if parsing fails, it is stored as a plain string. Writes always go to `user.json`.
+The value is parsed as JSON; if parsing fails, it is stored as a plain string. A value that is itself valid JSON, such as `10` or `true`, is therefore stored as a number or a boolean; wrap it in JSON quotes to keep it as text (`risuko config set rpc-secret '"12345"'`).
+
+Each key is written to the file the engine reads it from, and the command prints which one, for example `Set dir = /home/user/downloads (system.json)`:
+
+| File | Keys |
+|------|------|
+| `system.json` | Engine settings such as `dir`, `max-concurrent-downloads`, `split`, `seed-ratio`, the speed limits, `bt-*`, `ed2k-*`, `pbh-*`, `doh-enable`, `doh-url`, `doh-bootstrap`, `doh-fallback`, `rpc-secret` and `rpc-allow-any-dir` |
+| `user.json` | Preferences and server options such as `rpc-host`, `keep-seeding`, `auto-retry`, `completion-script-*`, `proxy`, `task-routing-rules` and `engine-overrides` |
+
+A key that is in neither group is not a known setting: it is stored in `user.json` after a note on stderr (`'<key>' is not a known setting; stored in user.json`), and the engine ignores it there. Engine options that have no setting of their own can still be passed through the user-scope `engine-overrides` object (see [Configuration](/docs/configuration#user-config)); setting it replaces the whole object.
+
+`config set` edits the file and does not talk to a running engine. An engine reads its settings when it starts, so restart `serve` or the app for a change to take effect. If the file is not a valid JSON object the command stops with `<path> is not valid JSON (...); fix it first` instead of overwriting it.
 
 <Callout type="warn">
-The engine (`serve`, the temporary engine started by `download`, and the Node.js API) reads only [user-scope keys](/docs/configuration#user-config) from `user.json` (such as `rpc-host`, `keep-seeding`, `bt-*`, `pbh-*`, and `proxy`) plus the `engine-overrides` object. Engine keys such as `dir`, `max-concurrent-downloads`, `split`, `doh-*`, and `rpc-secret` are read from `system.json` only, so `config set dir …` has no effect even though `config get` and `config list` show the new value.
+`config get` and `config list` layer `user.json` over `system.json`. An engine key that an older version of `config set` wrote to `user.json` is still shown there, but the engine ignores it unless the key is one of the [user-scope keys](/docs/configuration#user-config). Delete that line from `user.json` to see the value the engine uses.
 </Callout>
-
-To change engine keys from the CLI, write them into `engine-overrides`. This replaces the whole object, and `rpc-*`, `*-port`, and `*-secret` keys inside it are ignored:
-
-```bash
-risuko config set engine-overrides '{"dir":"/home/user/downloads","max-concurrent-downloads":8}'
-```
-
-For `rpc-secret` and ports, edit `system.json` directly.
 
 ### config list
 
@@ -286,7 +300,7 @@ Start the engine in headless mode (RPC server only, no GUI).
 risuko serve [--rpc-port PORT] [--verbose]
 ```
 
-The engine runs until interrupted (`Ctrl+C`) or a `shutdown` command is received.
+The engine binds to the `rpc-host` address (default `127.0.0.1`) and runs until it is interrupted (`Ctrl+C`), receives `SIGTERM` (Unix), or gets a `shutdown` command; it saves its session before exiting, and a second signal exits immediately. It retries failed downloads and runs the completion script according to the `auto-retry*` and `completion-script-*` keys in `user.json`; see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts).
 
 | Option | Short | Default | Description |
 |--------|-------|---------|-------------|
@@ -303,4 +317,65 @@ Request the engine to shut down via RPC.
 
 ```bash
 risuko shutdown [--rpc-port PORT] [--rpc-secret SECRET]
+```
+
+---
+
+## create-torrent
+
+Create a `.torrent` file from a file or folder.
+
+```bash
+risuko create-torrent <path> [options]
+```
+
+The data is hashed on this machine and the torrent is written to the current directory as `<name>.torrent`, unless `--output` says otherwise. It does not talk to an engine unless you pass `--seed`. The desktop app has the same feature in its Create Torrent dialog (see [Creating Torrents](/docs/guides/torrent#creating-torrents)); torrent creation is local to the CLI and the app and is not a JSON-RPC method.
+
+A folder is walked recursively. Symbolic links are skipped, and so are `.DS_Store`, `Thumbs.db` and `desktop.ini`, and the output file itself. The command fails with `there are no files to add` when nothing is left, and with `<path> already exists; pass --force to overwrite it` when the output file exists.
+
+### Options
+
+| Option | Short | Default | Description |
+|--------|-------|---------|-------------|
+| `--output` | `-o` | `<name>.torrent` in the current directory | Where to write the `.torrent` file |
+| `--format` | — | `hybrid` | `v1`, `v2` or `hybrid` (both hashes in one torrent) |
+| `--piece-size` | — | chosen from the total size | Piece size such as `256K` or `4M`; a plain number is bytes. Must be a power of two from 16 KiB to 64 MiB |
+| `--tracker` | `-a` | — | Tracker URL. Each flag starts a new tier; comma-separate trackers that share a tier |
+| `--web-seed` | `-w` | — | Web seed URL (repeatable) |
+| `--comment` | `-c` | — | Comment stored in the torrent |
+| `--source` | `-s` | — | Source tag stored in the info dictionary, as some private trackers require |
+| `--private` | `-p` | `false` | Mark the torrent private (no DHT, PEX or local peer discovery) |
+| `--no-date` | — | `false` | Leave out the creation date |
+| `--force` | `-f` | `false` | Overwrite the output file if it already exists |
+| `--seed` | — | `false` | Start seeding the torrent from where the files are now, using the running engine or a headless one |
+| `--rpc-port` | — | `16800` | RPC port to connect to for `--seed` |
+| `--rpc-secret` | — | — | RPC authentication token for `--seed` |
+| `--json` | — | — | Output as JSON |
+
+Without `--piece-size`, the piece size is the smallest power of two that gives 1,500 pieces or fewer, kept between 16 KiB and 16 MiB. A hybrid torrent pads every file but the last with zeros up to a piece boundary; when that padding is larger than the data itself the command warns on stderr, and `--format v2` avoids it.
+
+### Output
+
+Progress (`Hashing 42.0%  ...`) goes to stderr unless `--json` is set. The summary lists the file count, total size, piece size, the v1 and v2 info hashes the format has, and the magnet link. Ctrl+C while hashing stops the command with `Interrupted`.
+
+With `--json`, stdout is one object with `torrent` (the output path), `name`, `infoHash`, `infoHashV2`, `pieceLength`, `totalLength`, `files`, `magnet` and `gid`. `infoHash` and `infoHashV2` are `null` when the format has no such hash, and `gid` is `null` unless `--seed` added a task.
+
+### Seeding
+
+`--seed` adds the torrent to an engine so it is seeded from where the files already are (see [Seeding in place](/docs/guides/torrent#seeding-in-place)). With a running engine the task is added there and the command exits; the engine's save-folder rule applies, so the folder has to be inside its download folders unless `rpc-allow-any-dir` is on (see [`download`](#download)). With no engine running, the command starts a headless one, prints `Seeding from a headless engine, press Ctrl+C to stop` and keeps seeding until Ctrl+C or a shutdown request.
+
+### Examples
+
+```bash
+# A hybrid torrent of one file, written to ./ubuntu-24.04.iso.torrent
+risuko create-torrent ./ubuntu-24.04.iso
+
+# A folder with two tracker tiers, a web seed and a fixed piece size
+risuko create-torrent ./my-release -a https://tracker.example/announce -a udp://backup.example:6969/announce -w https://cdn.example/my-release/ --piece-size 1M -o ~/torrents/my-release.torrent
+
+# A private v1 torrent
+risuko create-torrent ./my-release --format v1 --private -s EXAMPLE -a https://private.example/announce
+
+# Create it and start seeding
+risuko create-torrent ./my-release --seed
 ```

@@ -1,17 +1,17 @@
 ---
 title: RPC Protocol
-description: "Risuko's JSON-RPC 2.0 API on port 16800: request format, every method, error responses, aria2 compatibility, the PeerBanHelper listener and authentication."
+description: "Risuko's JSON-RPC 2.0 API on port 16800: request format, every method, error responses, aria2 compatibility, the PeerBanHelper listener, authentication and the limits on local paths."
 ---
 
 Risuko exposes a JSON-RPC 2.0 server over HTTP. The CLI uses this interface, and you can also build custom clients.
 
 ## Connection
 
-The RPC server listens on `http://127.0.0.1:16800/jsonrpc` by default. Host, port, and secret come from the `rpc-host`, `rpc-listen-port`, and `rpc-secret` config keys.
+The RPC server listens on `http://127.0.0.1:16800/jsonrpc` by default. Host, port, and secret come from the `rpc-host`, `rpc-listen-port`, and `rpc-secret` config keys. In the desktop app they are under **Preferences > Advanced > RPC** as **Server Address**, **RPC Listen Port** and **RPC Secret**. Server Address is **This device only** (`127.0.0.1`) or **All network interfaces** (`0.0.0.0`); any other stored value is listed as **Custom**. Saving a changed address, port or secret restarts the engine.
 
 Besides `POST`, the same endpoint accepts `GET /jsonrpc?method=<name>&id=<id>&params=<base64(JSON array)>`. An optional `jsoncallback` query parameter wraps the response in JSONP. A `GET` with an `Upgrade: websocket` header opens a WebSocket instead (see below).
 
-To block DNS rebinding, requests whose `Host` header names a DNS host other than `localhost` or the configured `rpc-host` are rejected with `403 Forbidden`. IP literals are always accepted. Request bodies are limited to 32 MiB.
+To block DNS rebinding, requests whose `Host` header names a DNS host other than `localhost` or the configured `rpc-host` are rejected with `403 Forbidden`. IP literals are always accepted, so with `rpc-host` set to `0.0.0.0` a remote client has to address the machine by its IP address rather than by a host name. Request bodies are limited to 32 MiB.
 
 ## Request Format
 
@@ -66,6 +66,8 @@ To block DNS rebinding, requests whose `Host` header names a DNS host other than
 
 `risuko.addTorrent` takes the `uris` argument for aria2 compatibility but ignores it. `risuko.addMetalink` accepts a standard-base64 Metalink document (`.meta4` / `.metalink`). `risuko.updateTask` applies a `{ uris, dir, out, trackers, options }` patch; see [updateTask](/docs/node-api/tasks#updatetask).
 
+Task options are filtered before they reach the engine. The per-task completion-script options (`risuko-completion-script-command`, `-args`, `-enabled` and the rest of that family) are dropped without an error in every add call, in `changeOption` and `changeGlobalOption`, and in the `options` of an `updateTask` patch. Names are compared with case and punctuation ignored, and any option name with non-ASCII characters is dropped too, so a script cannot be configured over RPC under another spelling. Options that name a local path are checked as described in [Local paths](#local-paths).
+
 `risuko.addNzb` accepts a standard-base64 NZB document, not a URL. It creates
 one Usenet task from the parsed manifest. The options object may select a
 non-secret provider reference or cleanup policy. Provider credentials and
@@ -114,6 +116,8 @@ does count scheduled tasks in `numWaiting`, matching aria2's broad
 `numCompleted`, `numStoppedError` (stopped minus completed),
 `numScheduled`, and `numPaused`. Paused and scheduled tasks are also counted in
 `numWaiting`.
+
+A status object gains a `mirrors` array when the task is an HTTP(S) download with two or more URIs. Each entry has `uri`, `completedLength`, `downloadSpeed` and `connections` (all strings) and a `status` of `active`, `idle` or `failing`. Other tasks have no `mirrors` key, and a `keys` list that leaves it out omits it. `risuko.getServers` returns one `{ "index", "servers" }` object per file; each server is `{ "uri", "currentUri", "downloadSpeed" }`, where `downloadSpeed` is the measured speed of that mirror in bytes per second (`"0"` when none is measured).
 
 `risuko.setBtPeerBlocklist` full-replaces the process-wide BitTorrent IP/CIDR
 blocklist. Each string is a plain IP (`1.2.3.4`, `2001:db8::1`) or CIDR
@@ -170,6 +174,8 @@ A rule has the shape:
 `id` is required on every rule. `pattern` is a case-insensitive glob (`glob` crate syntax) matched against
 the inferred filename only — not the URL or directory. A trailing `.part` on the filename is ignored.
 
+Unless `rpc-allow-any-dir` is on, a rule's `dir` must be inside the download folders (see [Local paths](#local-paths)).
+
 ## Example: curl
 
 ```bash
@@ -207,11 +213,11 @@ curl -X POST http://localhost:16800/jsonrpc \
 }
 ```
 
-Protocol errors use the standard JSON-RPC codes: `-32700` (parse error), `-32600` (invalid request), `-32601` (method not found), `-32602` (invalid params). Application errors — including failed authentication — use code `1`.
+Protocol errors use the standard JSON-RPC codes: `-32700` (parse error), `-32600` (invalid request), `-32601` (method not found), `-32602` (invalid params). Application errors — including failed authentication — use code `1`. A path or file option refused for an RPC client is reported as `-32602`; the message names the value and the setting that lifts the limit.
 
 ## aria2 Compatibility
 
-The RPC server accepts both `risuko.*` and `aria2.*` method prefixes. For example, `aria2.addUri` is treated as `risuko.addUri`. This makes it compatible with existing aria2 RPC clients. `system.listMethods` returns every method under both prefixes.
+The RPC server accepts both `risuko.*` and `aria2.*` method prefixes. For example, `aria2.addUri` is treated as `risuko.addUri`. This makes it compatible with existing aria2 RPC clients. `system.listMethods` returns every method under both prefixes (the PeerBanHelper listener lists only its own, see below).
 
 ## PeerBanHelper / Aria2Next listener
 
@@ -225,6 +231,9 @@ Aria2Next compatibility mode:
 - `aria2.getVersion` reports `{ version: "1.37.0", product: "aria2-next", rpcVersion: "1", enabledFeatures: [...] }` instead of the Risuko engine version
 - `aria2.getPeers` returns the same peer fields as the primary listener (see [getPeers](/docs/node-api/tasks#getpeers)), but sends `downloadSpeed` and `uploadSpeed` as decimal strings
 - `aria2.setBtPeerBlocklist` applies the IP/CIDR blocklist described above
+- Only the methods PeerBanHelper needs exist: `getVersion`, `tellActive`, `tellWaiting`, `tellStopped`, `getPeers`, `setBtPeerBlocklist`, `getGlobalOption`, `changeGlobalOption` and `getGlobalStat` (under either prefix), plus `system.listMethods`, which lists just these. Any other method, including every `add*` call and `system.multicall`, fails with `-32601` (`Method not available on this listener`). Each item of a batch is checked on its own
+- `aria2.getGlobalOption` returns only `max-download-limit`, `max-upload-limit`, `listen-port`, `max-overall-upload-limit` and `max-overall-download-limit`. `aria2.changeGlobalOption` accepts only `max-overall-upload-limit`, `max-overall-download-limit` and `listen-port`; any other key fails with `-32602` (`Option not allowed on this listener`)
+- WebSocket notifications on this listener use the `aria2.` prefix
 
 In PeerBanHelper, add an **Aria2Next** downloader pointed at
 `http://127.0.0.1:16801/jsonrpc` (or the configured port) and set the RPC token
@@ -254,6 +263,20 @@ When `rpc-secret` is empty, the `token:` prefix is still accepted (and stripped)
 
 With a secret set, none of these restrictions apply.
 
+## Local paths
+
+An RPC client can only ask the engine to save into the download folders and cannot make it read a local file, whether or not `rpc-secret` is set. The system option `rpc-allow-any-dir` lifts both limits. It is off by default, is shown as **Preferences > Advanced > RPC > Let RPC clients use any local path**, and cannot be changed over RPC (`changeGlobalOption` refuses it); set it in the app or in `system.json`.
+
+With it off, these requests fail with `-32602`:
+
+- A task `dir` outside the allowed folders: the download folder (the `dir` setting), the `file-category-dirs` folders and the folders of existing routing rules, plus their subfolders. A folder that does not exist yet is judged by its nearest existing parent. Relative paths, `..` steps and symlinks that lead out of an allowed folder are refused.
+- A task `out` that is an absolute path, starts with a drive prefix or contains a `..` step.
+- A task option that names a local file: `load-cookies`, `netrc-path`, `cookies` (the yt-dlp cookie file) or `sftp-private-key`. An empty value is accepted, and `sftp-private-key` still accepts the key text itself.
+- A `changeGlobalOption` call that sets `dir`, `file-category-dirs` or `task-routing-rules`, or one of the four file options above.
+- A routing rule whose `dir` is outside the download folder and the `file-category-dirs` folders. `updateRoutingRule` skips the check when the rule keeps the `dir` it already has.
+
+The checks cover `addUri`, `addMedia`, `addTorrent`, `addMetalink`, `addNzb`, `addEd2k`, `changeOption`, `updateTask` (`dir`, `out` and the `options` of the patch), `changeGlobalOption`, the routing rule methods and every call inside `system.multicall`. The CLI is an RPC client too: `risuko download --dir` against a running engine is held to the same rules, while the temporary engine that `download` starts for itself has the setting on.
+
 ## `system.multicall`
 
 Batch any number of calls into a single round-trip. Per aria2 convention, the **outer** params array is not authenticated; each nested call is authenticated independently and must carry its own `"token:<secret>"` prefix when `rpc-secret` is set.
@@ -274,4 +297,4 @@ Returns an array where each element is either `[result]` (success) or `{ "code",
 
 ## WebSocket Subscribe
 
-The server upgrades `GET /jsonrpc` requests with a `Connection: Upgrade` / `Upgrade: websocket` header to a WebSocket. Once connected, the engine streams JSON-RPC notifications for every task transition: `risuko.onDownloadStart`, `risuko.onDownloadPause`, `risuko.onDownloadStop`, `risuko.onDownloadComplete`, `risuko.onDownloadError`, `risuko.onBtDownloadComplete`. Pushed notifications always use the `risuko.` prefix, even though `system.listNotifications` lists each name under both prefixes. Each notification carries `params: [{"gid": "<gid>"}]` and no `id`. Regular request/response calls also work over the same socket.
+The server upgrades `GET /jsonrpc` requests with a `Connection: Upgrade` / `Upgrade: websocket` header to a WebSocket. Once connected, the engine streams JSON-RPC notifications for every task transition: `risuko.onDownloadStart`, `risuko.onDownloadPause`, `risuko.onDownloadStop`, `risuko.onDownloadComplete`, `risuko.onDownloadError`, `risuko.onBtDownloadComplete`. A connection receives the `risuko.` names until it sends a request over the socket whose method uses the `aria2.` prefix; from then on its notifications arrive as `aria2.onDownloadStart` and so on. (`system.listNotifications` lists each name under both prefixes.) Each notification carries `params: [{"gid": "<gid>"}]` and no `id`. `onDownloadComplete` adds `seeded`, which is `true` when the task finished by reaching its seeding goal and `false` for any other completion. `onBtDownloadComplete` adds `seeding`, which is `true` when the finished download keeps seeding (or, for eD2K, sharing) and `false` when the task stopped. Regular request/response calls also work over the same socket.

@@ -225,3 +225,70 @@ const results = await batchDownload([
 console.log("Results:", Object.fromEntries(results));
 await stopEngine();
 ```
+
+## Retrying Failed Downloads
+
+The Node engine does not run the desktop app's auto-retry. To retry a failed download, call `unpause` from an `onDownloadError` handler. Some errors fail the same way every time, so cap the attempts:
+
+```js
+import risuko from "@risuko/risuko-js";
+
+const { startEngine, addUri, onEvent, unpause } = risuko;
+
+const MAX_ATTEMPTS = 3;
+const attempts = new Map();
+
+await startEngine();
+
+await onEvent((event, gid) => {
+  if (event !== "risuko.onDownloadError") return;
+
+  const tried = attempts.get(gid) ?? 0;
+  if (tried >= MAX_ATTEMPTS) {
+    console.error(`Giving up on ${gid} after ${tried} retries`);
+    return;
+  }
+  attempts.set(gid, tried + 1);
+
+  // Wait a little longer before each retry
+  setTimeout(() => {
+    unpause(gid).catch((err) => console.error(`Retry of ${gid} failed: ${err}`));
+  }, 5000 * (tried + 1));
+});
+
+await addUri(["https://example.com/file.zip"], { dir: "/downloads" });
+```
+
+## Watching Mirror Progress
+
+A download with several URLs reports each mirror's progress and speed in the `mirrors` field of `tellStatus`. The field is absent for a single URL and until the download has started:
+
+```js
+import risuko from "@risuko/risuko-js";
+
+const { startEngine, addUri, tellStatus, stopEngine } = risuko;
+
+await startEngine();
+
+const gid = await addUri(
+  [
+    "https://mirror1.example.com/file.zip",
+    "https://mirror2.example.com/file.zip",
+  ],
+  { dir: "/downloads" }
+);
+
+while (true) {
+  const { status, mirrors = [] } = await tellStatus(gid, ["status", "mirrors"]);
+
+  for (const m of mirrors) {
+    const kib = (Number(m.downloadSpeed) / 1024).toFixed(0);
+    console.log(`${m.uri}  ${m.status}  ${kib} KiB/s  ${m.completedLength} bytes`);
+  }
+
+  if (status === "complete" || status === "error") break;
+  await new Promise((r) => setTimeout(r, 1000));
+}
+
+await stopEngine();
+```

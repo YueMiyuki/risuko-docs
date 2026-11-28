@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: "Install the Risuko desktop app, CLI or Node.js bindings on macOS, Windows, Linux and Android via Homebrew, npm, APT/DNF or standalone binaries."
+description: "Install the Risuko desktop app, CLI or Node.js bindings on macOS, Windows, Linux and Android via Homebrew, npm, APT/DNF, Flatpak or standalone binaries."
 ---
 
 Risuko distributes platform-specific binaries via npm. No Rust toolchain or native compilation is needed at install time.
@@ -40,6 +40,8 @@ On Debian, Ubuntu and Fedora you can also install the `risuko-cli` package from 
 
 The correct platform package is automatically selected via `optionalDependencies`.
 
+The `risuko` command installed from npm is a small Node.js launcher around the native binary, so it needs Node.js 18 or later. The standalone archives and the `risuko-cli` packages contain only the native binary and need no Node.js. On Linux, every CLI binary is built against glibc 2.17, so it runs on any glibc-based distribution from that version up.
+
 ### Standalone Binaries
 
 Pre-built binaries are also available on the [download page](/download) and [GitHub Releases](https://github.com/YueMiyuki/risuko/releases). Download the archive for your platform and add it to your `PATH`:
@@ -73,7 +75,7 @@ This provides native Node.js bindings with full TypeScript definitions.
 
 ### Requirements
 
-- Node.js 22 or later
+- Node.js 22 or later (the platform packages declare it as their `engines` constraint)
 - One of the supported platforms listed above
 
 ## Desktop App
@@ -81,17 +83,21 @@ This provides native Node.js bindings with full TypeScript definitions.
 Download the latest release from the [download page](/download), which serves
 every build from a Cloudflare mirror, or from [GitHub Releases](https://github.com/YueMiyuki/risuko/releases):
 
-- **macOS**: `.dmg` (Intel and Apple Silicon)
+- **macOS**: `.dmg` (Intel and Apple Silicon), macOS 10.15 or later; see [macOS: first launch](#macos-first-launch)
 - **macOS (Homebrew)**: `brew install --cask yuemiyuki/risuko/risuko-app`
-- **Linux**: `.AppImage`, or the [APT and DNF repositories](#linux-apt-and-dnf) on Debian, Ubuntu and Fedora
+- **Linux**: `.AppImage`, `.deb` or `.rpm` (x64 and arm64), the [APT and DNF repositories](#linux-apt-and-dnf) on Debian, Ubuntu and Fedora, or [Flatpak](#linux-flatpak)
 - **Windows** (x64 and x86): `.setup.exe` (NSIS installer, per-user) or `.portable.exe` (no install)
-- **Android**: `.apk` (per-ABI builds)
+- **Android**: `.apk` (one build per ABI: arm64-v8a, armeabi-v7a, x86_64 and x86), Android 7.0 or later
 
 Tagged desktop releases can include Tauri updater artifacts. The app checks the
 Risuko update endpoint for the current target/architecture/version and verifies
 the signed updater payload before installing it. Automatic update checks are
 disabled by default on every platform; enable `auto-check-update` from
 Preferences or `user.json` to opt in.
+
+### macOS: first launch
+
+The macOS app is ad-hoc signed. It is not signed with an Apple Developer ID certificate or notarized, so Gatekeeper reports an unverified developer when you open a downloaded copy for the first time. After the blocked launch, open **System Settings > Privacy & Security** and choose **Open Anyway** for Risuko.
 
 ### Linux: APT and DNF
 
@@ -113,7 +119,18 @@ sudo dnf install risuko        # desktop app
 sudo dnf install risuko-cli    # CLI, runs as risuko-cli
 ```
 
-These installs update through `apt` or `dnf`, so the in-app updater is turned off for them. Older versions stay in the repositories, so you can roll back with `sudo apt install risuko=<version>` or `sudo dnf downgrade risuko`.
+These installs update through `apt` or `dnf`. The in-app updater is turned off for every `.deb` and `.rpm` install. Older versions stay in the repositories, so you can roll back with `sudo apt install risuko=<version>` or `sudo dnf downgrade risuko`.
+
+### Linux: Flatpak
+
+Risuko is on Flathub as `app.risuko.Risuko`:
+
+```bash
+flatpak install flathub app.risuko.Risuko
+flatpak run app.risuko.Risuko
+```
+
+Updates come through Flatpak, so the in-app updater is turned off here too.
 
 ### Linux: WebKitGTK rendering
 
@@ -122,9 +139,15 @@ On Linux, Risuko sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` and
 already defined in the environment. This works around a WebKitGTK 2.42+
 crash on NVIDIA, virtualized GPUs, and Wayland sessions without a working
 GBM backend (`Could not create GBM EGL display: EGL_NOT_INITIALIZED.
-Aborting...` followed by SIGABRT before the window is shown). Export either
-variable yourself before launching Risuko if you need to override the
-default.
+Aborting...` followed by SIGABRT before the window is shown). It also sets
+`__NV_DISABLE_EXPLICIT_SYNC=1`, an NVIDIA driver setting, the same way. Export
+any of these variables yourself before launching Risuko if you need to
+override the default.
+
+At startup Risuko writes the values of these and the other display variables
+it reads (`XDG_SESSION_TYPE`, `WAYLAND_DISPLAY`, `GDK_BACKEND` and so on) to
+its log on a line that starts with `Linux display environment:`. Include that
+line when you report a launch problem.
 
 ## Use App launcher
 
@@ -163,6 +186,6 @@ pnpm build
 ### Build Requirements
 
 - Rust 1.85+ (stable)
-- Node.js 22+
+- Node.js 22.18+
 - pnpm 11+
 - Platform-specific dependencies (see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/))
