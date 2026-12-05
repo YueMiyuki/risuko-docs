@@ -270,7 +270,7 @@ Delegates extraction and download to an external `yt-dlp` process resolved from 
 - Forwards proxy, user-agent, referer, and cookies (`all-proxy`/`proxy`, `user-agent`, `referer`, `cookies` file or `cookie` header). The forwarded proxy is the HTTP profile, not the P2P profile
 - For YouTube URLs adds `--extractor-args youtube:player_client=web,default`
 
-Routed automatically by `add_uri` whenever `is_media_uri` matches; `RisukoCore::add_media` and the `risuko.addMedia` RPC method bypass detection.
+Routed automatically by `RisukoCore::add_uri` and single-URI `risuko.addUri` whenever `is_media_uri` matches; `TaskManager::add_media_task` and the `risuko.addMedia` RPC method (with `force-ytdlp` for non-allowlisted hosts) invoke the media handler directly.
 
 ## ADC / Direct Connect
 
@@ -356,28 +356,14 @@ The parts mean the same as in a Gnutella link, and `urn=urn:sha1:…` or `urn=ur
 Direct Connect, Gnutella and G2 downloads depend on other people's computers being reachable, and they do not use the multi-connection HTTP downloader. They share the engine's progress, pause and retry handling. giFT links (`gift://`) are no longer supported.
 </Callout>
 
-## RSS
-
-**Module**: `engine/rss/`
-
-Automatic feed subscription and download:
-
-- Add RSS/Atom feed URLs
-- Periodic polling for new items (configurable interval)
-- Automatic download of new items matching configured rules
-- Persistent feed state via `StorageBackend`. The store is rewritten only when something changed, and one that cannot be read is kept as a copy instead of being overwritten
-- An item's identity comes from the entry id, else its enclosure URL, else its first link, else its title and date
-
-The RSS manager uses `tokio::spawn` for async polling and requires a tokio runtime context.
-
 ## Cloud Upload Sinks
 
 **Module**: `engine/upload/`
 
-Push completed downloads to a remote destination. The upload subsystem mirrors
-the `RssManager` pattern: a single `UploadSinkManager` owns sinks, routing
-rules, and a bounded job queue. Each protocol implements an `UploadSink`
-trait (`upload` + `test`) and is dispatched from `manager::build_sink_runtime`.
+Push completed downloads to a remote destination. A single `UploadSinkManager`
+owns sinks, routing rules, and a bounded job queue. Each protocol implements an
+`UploadSink` trait (`upload` + `test`) and is dispatched from
+`manager::build_sink_runtime`.
 
 | File | Role |
 |------|------|
@@ -387,7 +373,7 @@ trait (`upload` + `test`) and is dispatched from `manager::build_sink_runtime`.
 | `webdav.rs` | WebDAV: single `PUT`, `MKCOL` for missing parents, optional Basic auth, optional self-signed-cert mode |
 | `s3.rs` | S3-compatible: SigV4 with `UNSIGNED-PAYLOAD`. Single `PUT` up to 128 MiB, then a 3-step multipart pipeline (`POST ?uploads=` → `PUT ?partNumber&uploadId` → `POST ?uploadId`) with four parts in flight, a 64 MiB default part size (doubled until the file fits in 10,000 parts) and best-effort `DELETE ?uploadId` to abort orphaned uploads. Virtual-host or path-style URLs |
 | `sftp.rs` | SFTP via `russh` + `russh-sftp`, password or PEM private-key auth. Server host keys are pinned on first use (TOFU) via the shared `ssh_known_hosts` store and refused on mismatch |
-| `ftp.rs` | FTP / implicit-TLS FTPS via `suppaftp`, optional self-signed-cert mode (`insecure`) |
+| `ftp.rs` | FTP, implicit-TLS FTPS (port 990), and explicit-TLS FTPS (`AUTH TLS`) via `suppaftp`, optional self-signed-cert mode (`insecure`) |
 
 Sink selection is per-task override → first matching rule → default sink id.
 The manager runs uploads on a `tokio::Semaphore` (default permits = `2`,
@@ -399,7 +385,7 @@ configuration.
 
 ## Protocol Routing
 
-`RisukoCore::add_uri` and the **Add Task** dialog sniff the URI scheme to dispatch transparently. The raw JSON-RPC layer keeps protocol-specific methods so that aria2-style clients still know exactly what they're calling:
+`RisukoCore::add_uri`, the **Add Task** dialog, and single-URI `risuko.addUri` calls sniff the URI scheme to dispatch transparently. The JSON-RPC layer also keeps protocol-specific methods so aria2-style clients can call them explicitly:
 
 | Protocol | URI scheme(s) | RPC Method | Node.js Function | CLI |
 |----------|---------------|-----------|-----------------|-----|
@@ -407,14 +393,14 @@ configuration.
 | BitTorrent (.torrent) | — (file path) | `risuko.addTorrent` | `addTorrent` | `risuko download <file.torrent>` (auto-detected) |
 | BitTorrent (magnet) | `magnet:` | `risuko.addUri` (sniffed) | `addMagnet` | `risuko download <magnet>` |
 | Usenet / NZB | local `.nzb` in the app, or an HTTP(S) URL ending in `.nzb` | `risuko.addNzb` (base64 data) | Not available | Not available |
-| ED2K | `ed2k://` | `risuko.addEd2k` | `addEd2k` | — |
-| M3U8/HLS | `*.m3u8`, `*.m3u` | `risuko.addUri` (sniffed) | `addM3u8` | — |
-| FTP/SFTP | `ftp(s)://`, `sftp://` | `risuko.addUri` (sniffed) | `addFtp` | — |
-| Media (yt-dlp) | media host allowlist (~26 sites) | `risuko.addMedia` | — | `risuko download <url>` |
-| ADC / Direct Connect | `adc://`, `adcs://` | `risuko.addUri` (sniffed) | — | — |
-| Gnutella 0.6 | `gnutella://`, `gnet://` | `risuko.addUri` (sniffed) | — | — |
-| Gnutella2 (G2) | `g2://` | `risuko.addUri` (sniffed) | — | — |
+| ED2K | `ed2k://` | `risuko.addUri` (sniffed) or `risuko.addEd2k` | `addEd2k` | `risuko download <ed2k>` |
+| M3U8/HLS | `*.m3u8`, `*.m3u` | `risuko.addUri` (sniffed) | `addM3u8` | `risuko download <url>` |
+| FTP/FTPS/SFTP | `ftp(s)://`, `sftp://` | `risuko.addUri` (sniffed) | `addFtp` | `risuko download <url>` |
+| Media (yt-dlp) | media host allowlist (~26 sites) | `risuko.addUri` (sniffed) or `risuko.addMedia` | — | `risuko download <url>` |
+| ADC / Direct Connect | `adc://`, `adcs://` | Not available over RPC (`-32602`) | — | — |
+| Gnutella 0.6 | `gnutella://`, `gnet://` | Not available over RPC (`-32602`) | — | — |
+| Gnutella2 (G2) | `g2://` | Not available over RPC (`-32602`) | — | — |
 
-Magnet links are sniffed inside `add_http_task`, the shared target of `risuko.addUri`, so the CLI and aria2-style clients add magnets too — a `magnet:` URI is routed to the torrent handler wherever it enters. Scheme sniffing for M3U8, FTP, and the legacy P2P protocols lives in `RisukoCore::add_uri` (used by the desktop and Android apps), so a `.m3u8`, `ftp://`, or `gnutella://` URL sent over plain JSON-RPC is enqueued as an HTTP task. The CLI's `download` command distinguishes `.torrent` files (path ends with `.torrent` and exists on disk → `risuko.addTorrent`) and media URLs (`is_media_uri` or `--ytdlp` → `risuko.addMedia`); everything else, magnets included, is passed to `risuko.addUri`. The Node.js API also offers protocol-specific functions (`addTorrent`, `addMagnet`, `addEd2k`, `addM3u8`, `addFtp`) that call the engine directly without scheme sniffing.
+A single-URI `risuko.addUri` call sniffs `magnet:`, M3U8, ED2K, FTP/FTPS/SFTP, and allowlisted media URLs (or any `http(s)` URL with `force-ytdlp`) and dispatches to the corresponding handler. Passing multiple URIs to `risuko.addUri` requires every URI to be a plain `http(s)` mirror of one file. Legacy P2P links (`adc://`, `adcs://`, `gnutella://`, `gnet://`, `g2://`) are refused over JSON-RPC (`-32602`) and are only accepted through `RisukoCore::add_uri` in the desktop and Android apps. The CLI's `download` command distinguishes local `.torrent` files (`risuko.addTorrent`) and media URLs (`is_media_uri` or `--ytdlp` → `risuko.addMedia`); everything else is passed to `risuko.addUri`. The Node.js API exposes protocol-specific functions (`addTorrent`, `addMagnet`, `addEd2k`, `addM3u8`, `addFtp`) that call `TaskManager` directly without scheme sniffing.
 
 Over JSON-RPC, a task or global option may not save outside the download folders (`dir`, or an `out` that leaves the save folder) or name a local file for the engine to read (`load-cookies`, `netrc-path`, the yt-dlp `cookies` file, and an `sftp-private-key` given as a path rather than pasted key text) unless the system option `rpc-allow-any-dir` (**Let RPC clients use any local path**) is on. It is off by default and cannot be changed over RPC. Creating torrents, registering shares and the completion-script options are not available over RPC at all.

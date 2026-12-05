@@ -53,10 +53,10 @@ pub trait EventSink: Send + Sync {
 
 | Implementation | Used By | Behavior |
 |---------------|---------|----------|
-| `NoopEventSink` | Core bootstrap (`RisukoCore` constructs `UploadSinkManager` before live wiring), engine tests | Discards events silently |
-| `CoreEventSink` | Desktop & Android apps (`risuko-core/src/runtime_policies.rs`) | Dispatches engine events into `RuntimePolicies` (auto-retry, completion scripts, stats sampling, tray/UI broadcasts) |
+| `NoopEventSink` | Engine tests | Discards events silently |
+| `CoreEventSink` | Desktop & Android apps (`risuko-core/src/runtime_policies.rs`) | Passed directly to `UploadSinkManager::new(storage, event_sink)` and `start_engine`; dispatches engine and upload events into `RuntimePolicies` (auto-retry, completion scripts, stats sampling, tray/UI broadcasts) |
 
-After `RisukoCore` starts the engine, it installs `CoreEventSink` on `UploadSinkManager` via `UploadSinkManager::set_event_sink`. `RssManager` takes no event sink. The Node.js bindings and the standalone CLI use the `EventBroadcaster` that `StandaloneEngine` creates instead of constructing an `EventSink`: the NAPI `on_event` calls `events.subscribe()` and forwards each `EngineEvent` to a JS callback through a `ThreadsafeFunction`, while the CLI hands the broadcaster to its `RpcServer`, whose WebSocket handler subscribes and relays events to RPC clients.
+The Node.js bindings and the standalone CLI use the `EventBroadcaster` that `StandaloneEngine` creates instead of constructing an `EventSink`: the NAPI `on_event` calls `events.subscribe()` and forwards each `EngineEvent` to a JS callback through a `ThreadsafeFunction`, while the CLI hands the broadcaster to its `RpcServer`, whose WebSocket handler subscribes and relays events to RPC clients.
 
 ### NoopEventSink
 
@@ -70,7 +70,7 @@ impl EventSink for NoopEventSink {
 
 ## StorageBackend
 
-Persistent key-value storage for RSS feeds, upload-sink configuration, download statistics, and other state.
+Persistent key-value storage for upload-sink configuration, download statistics, and other state.
 
 ```rust
 pub trait StorageBackend: Send + Sync {
@@ -83,12 +83,12 @@ pub trait StorageBackend: Send + Sync {
 
 | Implementation | Used By | Behavior |
 |---------------|---------|----------|
-| `FileStorage` | Engine tests; available to embedders via `FileStorage::new(dir)` | Pretty-printed `{key}.json` files in a directory; keys are validated against path traversal; writes are atomic (unique 0600 temp file + fsync + rename + directory fsync); `new` prunes stale temp files older than 24 hours left by dead processes |
+| `FileStorage` | Engine tests; available to embedders via `FileStorage::new(dir)` | Compact JSON `{key}.json` files (`serde_json::to_vec`) in a directory; keys are validated against path traversal; writes are atomic (unique 0600 temp file + fsync + rename + directory fsync); `new` prunes stale temp files older than 24 hours left by dead processes |
 | `AppStorage` | Desktop & Android apps (`risuko-core/src/storage.rs`) | Plain files in `AppPaths::data_dir`, one per key and named exactly like the key (no extension), each holding `{ "data": <value> }`; keys with path separators, NUL, `.` or `..` are rejected; writes are atomic like `FileStorage`'s; a file that cannot be parsed is renamed to `{key}.corrupt-<unix seconds>` and `load` returns an error, so it is never overwritten; store files written by earlier releases still load |
 
-`risuko_engine::traits` also exports two helpers. `write_file_atomically(path, data)` is what both implementations use for their writes. `keep_unreadable_copy(storage, key, value)` is called by `RssManager`, `UploadSinkManager` and `DownloadStatsManager` when a stored value cannot be parsed: it saves the raw value under `{key}.unreadable-<16 hex digits>` (the first 8 bytes of its SHA-256), so the same bad value is kept once and a later save of fresh state cannot overwrite it.
+`risuko_engine::traits` also exports two helpers. `write_file_atomically(path, data)` is what both implementations use for their writes. `keep_unreadable_copy(storage, key, value)` is called by `UploadSinkManager` and `DownloadStatsManager` when a stored value cannot be parsed: it saves the raw value under `{key}.unreadable-<16 hex digits>` (the first 8 bytes of its SHA-256), so the same bad value is kept once and a later save of fresh state cannot overwrite it.
 
-The CLI and Node.js bindings do not construct `RssManager`, `UploadSinkManager`, or `DownloadStatsManager`, so they never use a `StorageBackend`.
+The CLI and Node.js bindings do not construct `UploadSinkManager` or `DownloadStatsManager`, so they never use a `StorageBackend`.
 
 ### FileStorage
 
@@ -137,39 +137,33 @@ impl StorageBackend for FileStorage {
 
     fn save(&self, key: &str, value: &Value) -> Result<(), String> {
         let path = self.safe_path(key)?;
-        let data =
-            serde_json::to_string_pretty(value).map_err(|e| format!("Failed to serialize: {e}"))?;
+        let data = serde_json::to_vec(value).map_err(|e| format!("Failed to serialize: {e}"))?;
         // Unique `.risuko-atomic-<pid>-*.tmp` file (0600), fsync, rename, then fsync the directory
-        write_file_atomically(&path, data.as_bytes())
+        write_file_atomically(&path, &data)
     }
 }
 ```
 
 ## How the Engine Uses Traits
 
-`RssManager` and `DownloadStatsManager` take a `dyn StorageBackend`, `UploadSinkManager` takes a `dyn StorageBackend` and a `dyn EventSink`; `ConfigManager` takes a `&dyn ConfigDirProvider`; `TaskManager` takes a concrete `EventBroadcaster` and a `&Path` for the config directory:
+`DownloadStatsManager` takes a `dyn StorageBackend`, `UploadSinkManager` takes a `dyn StorageBackend` and a `dyn EventSink`; `ConfigManager` takes a `&dyn ConfigDirProvider`; `TaskManager` takes a concrete `EventBroadcaster` and a `&Path` for the config directory:
 
 ```rust
 // Application core setup (simplified, crates/risuko-core/src/facade.rs)
-let config_dir_provider = AppConfigDir::new(paths.config_dir.clone());
+let config_dir_provider = paths.config_provider();
 let storage: Arc<dyn StorageBackend> = Arc::new(AppStorage::new(paths.data_dir.clone()));
 
 let config = ConfigManager::new(&config_dir_provider)?;
 
-let noop: Arc<dyn EventSink> = Arc::new(NoopEventSink);
-let rss = RssManager::new(storage.clone());
 let stats = DownloadStatsManager::new(storage.clone());
-let upload_sinks = UploadSinkManager::new(storage, noop);
-
-// On engine start, CoreEventSink feeds RuntimePolicies and UI subscribers
 let event_sink: Arc<dyn EventSink> = Arc::new(CoreEventSink::new(policies.clone(), rt_handle));
-upload_sinks.set_event_sink(event_sink.clone());
+let upload_sinks = UploadSinkManager::new(storage, event_sink.clone());
 
 let engine_config = ConfigManager::with_dir(paths.config_dir.clone())?;
 start_engine(&engine_config, event_sink, Some(upload_sinks)).await?;
 ```
 
-Inside `start_engine` (`engine/mod.rs`), an event bridge subscribes to the `EventBroadcaster` and forwards each `EngineEvent` to the `EventSink` as `engine:download-start`, `engine:download-pause`, `engine:download-stop`, `engine:download-complete`, `engine:download-error` and `engine:bt-download-complete`. The payload matches the RPC notification params: the `gid`, plus `seeded` or `seeding` on the two completion events. A second task emits `engine:task-list-changed` (an empty payload, at most once a second) whenever tasks are added or removed. Consumers that bypass `start_engine` use `StandaloneEngine`, which passes its own `EventBroadcaster` to its `RpcServer` — NAPI also subscribes via `events.subscribe()` and forwards each `EngineEvent` to a JS callback, while the CLI's `RpcServer` subscribes and relays events to RPC clients; the trait surface only matters for `ConfigManager`, `RssManager`, `UploadSinkManager`, `DownloadStatsManager`, and for `start_engine` in `engine/mod.rs`.
+Inside `start_engine` (`engine/mod.rs`), an event bridge subscribes to the `EventBroadcaster` and forwards each `EngineEvent` to the `EventSink` as `engine:download-start`, `engine:download-pause`, `engine:download-stop`, `engine:download-complete`, `engine:download-error` and `engine:bt-download-complete`. The payload matches the RPC notification params: the `gid`, plus `seeded` or `seeding` on the two completion events. A second task emits `engine:task-list-changed` (an empty payload, at most once a second) whenever tasks are added or removed. Consumers that bypass `start_engine` use `StandaloneEngine`, which passes its own `EventBroadcaster` to its `RpcServer` — NAPI also subscribes via `events.subscribe()` and forwards each `EngineEvent` to a JS callback, while the CLI's `RpcServer` subscribes and relays events to RPC clients; the trait surface only matters for `ConfigManager`, `UploadSinkManager`, `DownloadStatsManager`, and for `start_engine` in `engine/mod.rs`.
 
 ## Custom Implementations
 

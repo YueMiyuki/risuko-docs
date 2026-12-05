@@ -62,11 +62,11 @@ To block DNS rebinding, requests whose `Host` header names a DNS host other than
 | `risuko.changePosition` | `[gid, pos?, how?]` | New position |
 | `risuko.updateTask` | `[gid, patch]` | `{ restarted, trackersAdded, progressPreserved }` |
 
-`risuko.addMedia` accepts URLs from supported media sites (downloaded via yt-dlp). Other URLs are rejected with "Not a supported media URL" unless the `force-ytdlp` option is set. Methods that take a `gid` also accept a unique GID prefix of at least 4 characters.
+`risuko.addMedia` requires an `http://` or `https://` URL (other schemes are rejected with `-32602`) from supported media sites (downloaded via yt-dlp). Other `http(s)` URLs are rejected with "Not a supported media URL" unless the `force-ytdlp` option is set. Methods that take a `gid` also accept a unique GID prefix of at least 4 characters.
 
 `risuko.addTorrent` takes the `uris` argument for aria2 compatibility but ignores it. `risuko.addMetalink` accepts a standard-base64 Metalink document (`.meta4` / `.metalink`). `risuko.updateTask` applies a `{ uris, dir, out, trackers, options }` patch; see [updateTask](/docs/node-api/tasks#updatetask).
 
-Task options are filtered before they reach the engine. The per-task completion-script options (`risuko-completion-script-command`, `-args`, `-enabled` and the rest of that family) are dropped without an error in every add call, in `changeOption` and `changeGlobalOption`, and in the `options` of an `updateTask` patch. Names are compared with case and punctuation ignored, and any option name with non-ASCII characters is dropped too, so a script cannot be configured over RPC under another spelling. Options that name a local path are checked as described in [Local paths](#local-paths).
+Task options are filtered before they reach the engine. The following option keys are silently stripped without an error in every add call, in `changeOption` and `changeGlobalOption`, and in the `options` of an `updateTask` patch: `risuko-completion-script-*` (the entire completion-script family), `usenet-profiles`, `upload-sink-id`, `risuko-seed-in-place`, `risuko-rpc-untrusted`, and `risuko-resumed`. Names are compared with case and punctuation ignored, and any option name containing non-ASCII characters is dropped too, so blocked keys cannot be smuggled in under another spelling. Options that name a local path or redirect network traffic are checked as described in [Authentication](#authentication) and [Local paths](#local-paths).
 
 `risuko.addNzb` accepts a standard-base64 NZB document, not a URL. It creates
 one Usenet task from the parsed manifest. The options object may select a
@@ -110,7 +110,8 @@ app's Provider Profiles editor instead.
 | `risuko.getSessionInfo` | — | Session info object |
 
 `risuko.tellWaiting` returns waiting and paused tasks. Scheduled tasks are an
-application-core list (`tell_scheduled`), not a JSON-RPC method. `risuko.getGlobalStat`
+application-core list (`list_tasks(TaskViewFilter::Scheduled, ...)`), not a
+JSON-RPC method. `risuko.getGlobalStat`
 does count scheduled tasks in `numWaiting`, matching aria2's broad
 "not active yet" bucket. Besides the aria2 fields it also returns
 `numCompleted`, `numStoppedError` (stopped minus completed),
@@ -265,6 +266,7 @@ When `rpc-secret` is empty, the `token:` prefix is still accepted (and stripped)
 
 - rejects requests from web-page origins (`http`/`https` origins that are not loopback or `risuko://`, `null`, and `file`) and cross-site fetches with `403 Forbidden`
 - rejects state-changing methods sent via `GET` (read-only methods such as `tellStatus` still work, and `jsoncallback` is ignored)
+- rejects (with `-32602`) setting any of the 15 network-redirection options (`NO_SECRET_BLOCKED_GLOBAL_OPTIONS`) across both global (`changeGlobalOption`) and per-task RPC options: `doh-enable`, `doh-url`, `doh-bootstrap`, `doh-fallback`, `proxy`, `all-proxy`, `http-proxy`, `https-proxy`, `ftp-proxy`, `p2p-proxy`, `p2p-udp-proxy`, `no-proxy`, `p2p-no-proxy`, `p2p-udp-no-proxy`, and `ed2k-server`
 
 With a secret set, none of these restrictions apply.
 
@@ -275,12 +277,13 @@ An RPC client can only ask the engine to save into the download folders and cann
 With it off, these requests fail with `-32602`:
 
 - A task `dir` outside the allowed folders: the download folder (the `dir` setting), the `file-category-dirs` folders and the folders of existing routing rules, plus their subfolders. A folder that does not exist yet is judged by its nearest existing parent. Relative paths, `..` steps and symlinks that lead out of an allowed folder are refused.
-- A task `out` that is an absolute path, starts with a drive prefix, contains path separators or `..` segments, or resolves outside the save folder.
+- A task `out` that is an absolute path, starts with a drive/root prefix or `~` home reference, contains path separators (`/`, `\`), `:`, NUL (`\0`), CR (`\r`), LF (`\n`), or `..` parent segments, is `.` / `..`, ends with `.` or space, is a Windows reserved device name (`CON`, `NUL`, `PRN`, etc.), or resolves outside the save folder.
 - A task option that names a local file: `load-cookies`, `netrc-path`, `cookies` (the yt-dlp cookie file) or `sftp-private-key`, or `saved-login` (always refused over RPC). An empty value is accepted, and `sftp-private-key` still accepts the key text itself.
 - A `changeGlobalOption` call that sets `dir`, `file-category-dirs` or `task-routing-rules`, or one of the four file options above.
+- Network-endpoint options that point to non-public hosts: `doh-url` must be a public `https://` endpoint, `doh-bootstrap` entries must be public IP addresses, and `ed2k-server` entries must be public hosts (loopback, private, link-local, CGNAT/shared, multicast, and internal hostnames are refused).
 - A routing rule whose `dir` is outside the download folder and the `file-category-dirs` folders. `updateRoutingRule` skips the check when the rule keeps the `dir` it already has.
 
-The checks cover `addUri`, `addMedia`, `addTorrent`, `addMetalink`, `addNzb`, `addEd2k`, `changeOption`, `updateTask` (`dir`, `out` and the `options` of the patch), `changeGlobalOption`, the routing rule methods and every call inside `system.multicall`. The CLI is an RPC client too: `risuko download --dir` against a running engine is held to the same rules, while the temporary engine that `download` starts for itself has the setting on.
+The checks cover `addUri`, `addMedia`, `addTorrent`, `addMetalink`, `addNzb`, `addEd2k`, `changeOption`, `updateTask` (`dir`, `out` and the `options` of the patch), `changeGlobalOption`, the routing rule methods and every call inside `system.multicall`. The CLI is an RPC client too: `risuko download --dir` against a running engine is held to the same rules, while the temporary engine that `download` starts for itself sets its global `dir` to `--dir` rather than turning on `rpc-allow-any-dir`.
 
 ## `system.multicall`
 
@@ -302,4 +305,4 @@ Returns an array where each element is either `[result]` (success) or `{ "code",
 
 ## WebSocket Subscribe
 
-The server upgrades `GET /jsonrpc` requests with a `Connection: Upgrade` / `Upgrade: websocket` header to a WebSocket (available in desktop/full builds; omitted from the compact standalone CLI). When `rpc-secret` is configured, the socket does **not** stream push notifications until the client authenticates with a request carrying a valid `"token:<secret>"`. Once authenticated (or immediately when no secret is set), the engine streams JSON-RPC notifications for every task transition: `risuko.onDownloadStart`, `risuko.onDownloadPause`, `risuko.onDownloadStop`, `risuko.onDownloadComplete`, `risuko.onDownloadError`, `risuko.onBtDownloadComplete`. A connection receives the `risuko.` names until it sends a request over the socket whose method uses the `aria2.` prefix; from then on its notifications arrive as `aria2.onDownloadStart` and so on. (`system.listNotifications` lists each name under both prefixes.) Each notification carries `params: [{"gid": "<gid>"}]` and no `id`. `onDownloadComplete` adds `seeded`, which is `true` when the task finished by reaching its seeding goal and `false` for any other completion. `onBtDownloadComplete` adds `seeding`, which is `true` when the finished download keeps seeding (or, for eD2K, sharing) and `false` when the task stopped. Regular request/response calls also work over the same socket.
+The server upgrades `GET /jsonrpc` requests with a `Connection: Upgrade` / `Upgrade: websocket` header to a WebSocket. When `rpc-secret` is configured, the socket does **not** stream push notifications until the client authenticates with a request carrying a valid `"token:<secret>"`. Once authenticated (or immediately when no secret is set), the engine streams JSON-RPC notifications for every task transition: `risuko.onDownloadStart`, `risuko.onDownloadPause`, `risuko.onDownloadStop`, `risuko.onDownloadComplete`, `risuko.onDownloadError`, `risuko.onBtDownloadComplete`. A connection receives the `risuko.` names until it sends a request over the socket whose method uses the `aria2.` prefix; from then on its notifications arrive as `aria2.onDownloadStart` and so on. (`system.listNotifications` lists each name under both prefixes.) Each notification carries `params: [{"gid": "<gid>"}]` and no `id`. `onDownloadComplete` adds `seeded`, which is `true` when the task finished by reaching its seeding goal and `false` for any other completion. `onBtDownloadComplete` adds `seeding`, which is `true` when the finished download keeps seeding (or, for eD2K, sharing) and `false` when the task stopped. Regular request/response calls also work over the same socket.
