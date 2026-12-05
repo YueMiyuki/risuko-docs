@@ -3,7 +3,7 @@ title: BitTorrent Downloads
 description: "Download magnets and .torrent files, or create your own, with Risuko: v1/v2 hybrid torrents, WebSeeds, file selection, seeding limits, encryption and PeerBanHelper."
 ---
 
-Risuko includes a full BitTorrent client powered by [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/master/src-tauri/risuko-bt), an in-tree BitTorrent engine that supports both BEP-3 (v1) and BEP-52 (v2) torrents, including hybrid torrents that carry both info-hashes. Public torrents can also use BEP-19 WebSeed mirrors to fill missing pieces over HTTP(S). Peer discovery uses dual-stack DHT (BEP-5/32), trackers (HTTP and UDP), LSD (BEP-14), and PEX (BEP-11), with µTP (BEP-29) fallback and BEP-55 hole punching for NATed peers. The router's ports are opened through UPnP, NAT-PMP, or PCP (see [Port Forwarding](#port-forwarding)), and Risuko can [create torrents](#creating-torrents) of its own.
+Risuko includes a full BitTorrent client powered by [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/master/crates/risuko-bt), an in-tree BitTorrent engine that supports both BEP-3 (v1) and BEP-52 (v2) torrents, including hybrid torrents that carry both info-hashes. Public torrents can also use BEP-19 WebSeed mirrors to fill missing pieces over HTTP(S). Peer discovery uses dual-stack DHT (BEP-5/32), trackers (HTTP and UDP), LSD (BEP-14), and PEX (BEP-11), with µTP (BEP-29) fallback and BEP-55 hole punching for NATed peers. The router's ports are opened through UPnP, NAT-PMP, or PCP (see [Port Forwarding](#port-forwarding)), and Risuko can [create torrents](#creating-torrents) of its own. DHT, LSD, and router port forwarding start lazily on the first torrent or magnet task so idle sessions use virtually zero background CPU.
 
 For v2 and hybrid torrents the task exposes an additional `infoHashV2` (SHA-256) field alongside `infoHash`, plus `metaVersion` (`v1`, `v2`, or `hybrid`).
 
@@ -158,10 +158,11 @@ URL is dropped unless its host is a public IP address or a name that contains a
 dot and does not end in `.localhost`, `.local`, `.internal`, `.localdomain`,
 `.lan`, or `.home.arpa`, and redirects must follow the same rule. The address a
 name resolves to is checked as well: loopback, private, link-local, shared
-(carrier-grade NAT), and multicast addresses are refused. The check covers
-direct connections and `socks5://` proxies, where Risuko resolves the name
-itself and sends the checked address to the proxy. A `socks5h://` or `http://`
-proxy resolves the name remotely, so only the URL's host is checked.
+(carrier-grade NAT), multicast, and IPv6 translation/tunneling prefixes (NAT64,
+6to4, Teredo, benchmarking) are refused. The check covers direct connections
+and `socks5://` proxies, where Risuko resolves the name itself and sends the
+checked address to the proxy. A `socks5h://` or `http://` proxy resolves the
+name remotely, so only the URL's host is checked.
 
 ## On-Disk Layout
 

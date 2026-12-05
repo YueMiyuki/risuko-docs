@@ -78,14 +78,14 @@ A task with several `http(s)` URIs for one file downloads its pieces from all of
 
 **Module**: `engine/torrent.rs`
 
-Built on [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/master/src-tauri/risuko-bt):
+Built on [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/master/crates/risuko-bt):
 
 - Magnet link resolution (session fast-path for already-managed torrents, then tracker + DHT). Accepts both `xt=urn:btih:` (v1) and `xt=urn:btmh:` (v2 multihash) URNs; hybrid magnets carry both. `x.pe` peers (addresses or host names) are dialled directly, `ws=` web seeds are kept for public torrents, and BEP-53 `so=` seeds the file selection
 - File selection via aria2-style `select-file` (1-based, padding files not counted), changeable on a running torrent; bytes of deselected files that share a piece with selected ones go to part files under `.risuko-parts/<info-hash>/`
 - `.torrent` file parsing via the bundled bencode decoder; supports v1, pure-v2, and hybrid metainfo (BEP 52 `meta version=2` with `file tree` and `piece layers`)
 - BEP-19 WebSeeds from top-level `url-list` metadata (or `ws=` in a magnet link): HTTP(S) mirrors are used to fetch missing pieces with validated byte ranges and piece hashes, alongside peer transfers. Multi-file torrents require a base URL ending in `/`; private torrents do not use WebSeeds
-- WebSeed requests, and the at most three redirects they may follow, must stay on public addresses: loopback, private, link-local, multicast and carrier-grade-NAT addresses are refused, and so are internal host names (`localhost`, names ending in `.local`, `.lan`, `.internal`, `.localdomain` or `.home.arpa`, and names without a dot). Through a `socks5://` proxy the target is resolved locally and checked before it is handed to the proxy
-- BEP-5 DHT for peer discovery, dual-stack (IPv4 + IPv6 via BEP-32) when an IPv6 socket can be bound; per-torrent continuous `get_peers` polling and `announce_peer` keep the peer supply live throughout the download session. Pure-v2 swarms announce the leading 20 bytes of the SHA-256 info-hash on the v1 DHT/trackers per BEP 52
+- WebSeed requests, and the at most three redirects they may follow, must stay on public addresses: loopback, private, link-local, multicast, carrier-grade-NAT, IPv4-mapped IPv6, NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), 6to4 (`2002::/16`), Teredo (`2001::/32`), and benchmarking (`2001:2::/48`) addresses are refused, and so are internal host names (`localhost`, names ending in `.local`, `.lan`, `.internal`, `.localdomain` or `.home.arpa`, and names without a dot). Through a `socks5://` proxy the target is resolved locally and checked before it is handed to the proxy
+- BEP-5 DHT for peer discovery, dual-stack (IPv4 + IPv6 via BEP-32) when an IPv6 socket can be bound; per-torrent continuous `get_peers` polling and `announce_peer` keep the peer supply live throughout the download session. Pure-v2 swarms announce the leading 20 bytes of the SHA-256 info-hash on the v1 DHT/trackers per BEP 52. DHT, LSD, and UPnP/NAT-PMP port forwarding start lazily when the first torrent or magnet is added, keeping idle CPU near zero
 - BEP-42 DHT security extension: once the external address is known (see below), the DHT node ID is derived from it with CRC32C and replaced when it stops matching, at most once every 10 minutes and never behind a P2P proxy. Contacts whose IDs match their address are marked verified in the routing table
 - External address: Risuko learns its public address from the `yourip` field of the BEP-10 handshake, the `external ip` field of tracker responses (BEP-24), DHT replies, and the router (UPnP, NAT-PMP or PCP). An address is accepted after reports from three different networks (/24 for IPv4); a router report counts on its own. Peer, tracker and DHT reports made through a P2P proxy are ignored
 - BEP-40 canonical peer priority: peers that arrive in a batch from a tracker, DHT or PEX are ranked by a CRC32C of the two addresses and dialled highest priority first, once the external address is known
@@ -203,9 +203,9 @@ when the Download scope is enabled.
 
 ## ED2K
 
-**Crate**: [`risuko-ed2k`](https://github.com/YueMiyuki/Risuko/tree/master/src-tauri/risuko-ed2k)
+**Crate**: [`risuko-ed2k`](https://github.com/YueMiyuki/Risuko/tree/master/crates/risuko-ed2k)
 
-Downloads files by known hash using `ed2k://|file|…` links (server links are rejected). Sources come from `OP_GET_SOURCES` on the configured servers, any `sources,` entries in the link, and the client-only eMule Kad source-discovery service when enabled; only high-ID sources are used. Kad uses UDP to find sources and, while sharing is on, to publish them; it does not provide keyword search or encryption. Server, peer, and Kad sockets follow the P2P proxy profile (`p2p-proxy` / `p2p-udp-proxy`). Downloads are written to `<name>.part` with a `<name>.part.met` sidecar and resume after pause, crash, or retry; only MD4-verified parts are restored, and the final file appears only after the whole file verifies. The `.met` sidecar is written atomically, so a crash cannot corrupt it. A `.part` or `.met` that belongs to another hash or size is never reused or deleted: with `auto-file-renaming` on the download takes the next free name (`name.1.ext`), with it off the task fails. Removing the task, including removing it from history, deletes both partial files. Files over 4 GiB are supported with eMule-compatible peers that advertise large-file support; other peers are skipped for such files. Sources that place us in their upload queue are kept and re-asked about every 29-31 minutes instead of being dropped, and a download whose sources are all queued keeps waiting instead of failing with "no sources". Sources that fail are retried with a delay that starts at 2 minutes and doubles up to 30 minutes, for up to five attempts. Kad accepts compressed (`0xE5`) replies, and lookups use a sliding window that streams sources as soon as close nodes answer.
+Downloads files by known hash using `ed2k://|file|…` links (server links are rejected). Sources come from `OP_GET_SOURCES` on the configured servers, any `sources,` entries in the link, and the eMule Kad source-discovery service when enabled; only high-ID sources are used. Kad uses UDP to find sources and, while sharing is on, to publish them. Risuko also answers the basic requests other Kad nodes send it (ping, hello, bootstrap, and node lookups), rate limited per sender, and completes the hello handshake that lets other nodes trust its address. Kad packets are obfuscated the way eMule and aMule do it: requests to nodes that support it (Kad version 6 and later) are sent obfuscated, with one plain retry, and obfuscated packets from others are read and answered in kind. Kad does not provide keyword search. Server, peer, and Kad sockets follow the P2P proxy profile (`p2p-proxy` / `p2p-udp-proxy`). Downloads are written to `<name>.part` with a `<name>.part.met` sidecar and resume after pause, crash, or retry; only MD4-verified parts are restored, and the final file appears only after the whole file verifies. The `.met` sidecar is written atomically, so a crash cannot corrupt it. A `.part` or `.met` that belongs to another hash or size is never reused or deleted: with `auto-file-renaming` on the download takes the next free name (`name.1.ext`), with it off the task fails. Removing the task, including removing it from history, deletes both partial files. Files over 4 GiB are supported with eMule-compatible peers that advertise large-file support; other peers are skipped for such files. Sources that place us in their upload queue are kept and re-asked about every 29-31 minutes instead of being dropped, and a download whose sources are all queued keeps waiting instead of failing with "no sources". Sources that fail are retried with a delay that starts at 2 minutes and doubles up to 30 minutes, for up to five attempts. Kad accepts compressed (`0xE5`) replies, and lookups use a sliding window that streams sources as soon as close nodes answer.
 
 ### Sharing and seeding
 
@@ -262,7 +262,7 @@ File Transfer Protocol handler:
 
 Delegates extraction and download to an external `yt-dlp` process resolved from `PATH` (not bundled; `check_yt_dlp_available` runs `yt-dlp --version` first). Routing uses `engine::media::is_media_uri`, an allowlist of ~26 host suffixes (YouTube, Vimeo, Twitch, Bilibili, SoundCloud, TikTok, and others); the `force-ytdlp` option forces any URL through yt-dlp. The handler:
 
-- Probes the URL with `yt-dlp --dump-json --no-playlist --flat-playlist` to fetch a JSON info object (title, duration, formats), exposed via the Tauri command `get_media_info`
+- Probes the URL with `yt-dlp --dump-json --no-playlist --flat-playlist` to fetch a JSON info object (title, duration, formats), exposed via `RisukoCore::get_media_info` in the desktop and Android apps
 - Spawns `yt-dlp` with `--newline --progress-template` and parses progress lines into the same atomic counters used by HTTP/BT, so the regular speed/progress UI works
 - Picks the format selector from the `media-format` option (falling back to `youtube-format`, then `yt-format`); merges via `ffmpeg` when it is on `PATH`
 - Watches yt-dlp's `before_dl` / `after_move` / `Destination:` lines to learn the resolved output filename
@@ -270,46 +270,90 @@ Delegates extraction and download to an external `yt-dlp` process resolved from 
 - Forwards proxy, user-agent, referer, and cookies (`all-proxy`/`proxy`, `user-agent`, `referer`, `cookies` file or `cookie` header). The forwarded proxy is the HTTP profile, not the P2P profile
 - For YouTube URLs adds `--extractor-args youtube:player_client=web,default`
 
-Routed automatically by `add_uri` whenever `is_media_uri` matches; the dedicated `add_media` Tauri command and `risuko.addMedia` RPC method bypass detection.
+Routed automatically by `add_uri` whenever `is_media_uri` matches; `RisukoCore::add_media` and the `risuko.addMedia` RPC method bypass detection.
 
-## ADC / Direct Connect (NMDC + ADC dialects)
+## ADC / Direct Connect
 
 **Module**: `engine/adc/`
 
-Schemes: `adc://`, `adcs://` (parsed as a TLS flag), `dchub://`, `nmdc://`. Default port `411` (ADC), `412` (ADCS). Direct file URIs of the form `dchub://hub.host[:port]/?TTH=<base32>&xl=<bytes>&dn=<name>` carry the TTH hash, file size and display name.
+A Direct Connect link names a hub and one file that users on that hub share:
 
-The transfer implementation (NMDC `$Lock`/`$Key`/`$ADCGET`, the ADC framed protocol, and TTH/Tiger hashing) was removed. The handler now only parses the URI: it validates the scheme, requires a TTH and non-zero `xl`, stores the size, then returns `no source has the requested file` without any network I/O. Risuko runs passive-only with no listening socket, so `$ConnectToMe` / ADC `CTM` can never complete. `adcs://` TLS is not implemented.
+```text
+adc://hub.example.com:411/?TTH=<hash>&xl=<bytes>&dn=<file name>
+adcs://hub.example.com:412/?TTH=<hash>&xl=<bytes>&dn=<file name>&kp=SHA256/<keyprint>
+```
 
-<Callout type="warning">
-ADC / Direct Connect (both NMDC and ADC dialects) parses URIs but cannot download. No handshake, search, transfer, or encryption exists in the current build.
-</Callout>
+| Part | Meaning |
+|------|---------|
+| `adc://`, `adcs://` | Plain or TLS connection to the hub. The default ports are `411` and `412` |
+| `TTH` | The file's Tiger tree hash, 39 base32 characters. Required |
+| `xl` (or `size`) | The file size in bytes. Required |
+| `dn` (or `name`) | The file name. Optional; the hash is used as the name when it is missing |
+| `kp` | `adcs://` only, optional. The hub certificate's keyprint: `SHA256/` followed by the base32 SHA-256 of the certificate. With it, a hub that presents a different certificate is refused. Without it, any certificate is accepted |
 
-## Gnutella 0.6
+How a download runs:
+
+- Risuko signs in to the hub under a nickname made up for that run, searches for the hash, and asks each user who answers to open a connection. Up to four users serve the file at the same time, in 4 MiB pieces.
+- Each user is asked for the file's hash tree. With it, every block is checked as soon as it is complete: a block that fails is fetched again, and a user who alone sent it is dropped. Without a tree, the whole file is checked against the `TTH` at the end.
+- Encrypted transfers (`ADCS/0.10`) are used when the other user offers them. Users are verified against the keyprint the hub reports for them.
+- A stopped download keeps its `.part` file and a `.part.map` file that records which bytes arrived, and continues from there.
+- Hub and user connections go through the [P2P proxy](/docs/guides/proxy#p2p-proxy) when one is set.
+
+Not supported:
+
+- NMDC hubs. `dchub://` and `nmdc://` links are recognised and refused with a message that asks for the hub's `adc://` or `adcs://` address.
+- Hubs that only admit registered users. The task fails and says that the hub asked for a password.
+- Users who cannot accept incoming connections. Risuko does not listen for Direct Connect connections either, so two such sides cannot reach each other; the task says so when every user with the file is in that position.
+
+## Gnutella
 
 **Module**: `engine/gnutella/`
 
-URI scheme: `gnutella://host[:port]/uri-res/N2R?urn:sha1:<base32>&xl=<bytes>` (also `gnet://`; `xl=` is required, `dn=<name>` is optional). Default port `6346`. The Gnutella wire protocol itself is not implemented — there is no `GNUTELLA CONNECT/0.6` handshake, no GWebCache discovery, and no `PING`/`QUERY`/`QUERYHIT`. The handler:
+```text
+gnutella://host[:port]/uri-res/N2R?urn:sha1:<base32>&xl=<bytes>&dn=<file name>&xs=<source>&as=<source>
+```
 
-- Connects directly to the host in the URI and issues an HTTP/1.1 `GET /uri-res/N2R?<urn>` with an `X-Gnutella-Content-URN` header (`User-Agent: Risuko/` followed by the app version). The connection uses the P2P proxy profile when configured
-- Accepts only `200` or `206`, refuses chunked encoding, and fails when the `Content-Length` differs from the size implied by `xl=`
-- Streams the single source into a `.part` file and resumes it with a `Range` request when a partial exists (a `206` must start at the saved offset). When the finished file does not match the `urn:sha1:` (or `urn:bitprint:`) in the link, the partial is deleted and the task fails
-- An existing file is never overwritten: the download takes the next free numbered name unless `auto-file-renaming` is off, which replaces it
-- Removing the task deletes its `.part` file
+`gnet://` is accepted as well. The default port is `6346`.
+
+| Part | Meaning |
+|------|---------|
+| `host[:port]` | The first source |
+| `urn:sha1:<base32>` | The file's SHA-1. Required. `urn=urn:sha1:…` is accepted too |
+| `urn:bitprint:<sha1>.<tree root>` | Use this form instead to also give the Tiger tree root, which turns on [per-block checks](#per-block-checks) |
+| `xl` | The file size in bytes. Required |
+| `dn` | The file name. Optional |
+| `xs`, `as` | More sources. Each may be repeated, up to 16 in total. A value is either `host[:port]`, which is asked for the same file, or a full `http://host[:port]/path` address |
+
+How a download runs:
+
+- Risuko asks up to four sources at once for different 4 MiB ranges over HTTP/1.1 (`GET /uri-res/N2R?<urn>` with a `Range` header) and keeps each connection open for the next range.
+- Sources tell Risuko about other sources (`X-Alt`, `X-Gnutella-Alternate-Location`), up to 32 in all. A source on the public internet cannot point the download at a private address.
+- A source that has only part of the file (`X-Available-Ranges`) is asked only for what it has. A busy source (`503`) is asked again after the wait it names. A source that ignores ranges serves the whole file in one reply.
+- A stopped download keeps its `.part` file and a `.part.map` file that records which bytes arrived, and the next run fetches only the rest.
+- The finished file is checked against the SHA-1 in the link. A file that does not match is deleted and the task fails.
+- An existing file is never overwritten: the download takes the next free numbered name unless `auto-file-renaming` is off.
+
+There is no network search: Risuko does not join the Gnutella network (`GNUTELLA CONNECT/0.6`), so every source comes from the link or from another source.
+
+### Per-block checks
+
+A link with a `urn:bitprint:` hash lets Risuko check the file block by block. The first source that offers a hash tree (`X-Thex-URI` or `X-TigerTree-Path`) is asked for it, and the tree is accepted only when it adds up to the root in the link. From then on each block is checked as soon as it is complete. A block that fails is fetched again and the rest of the file is kept; a source that alone sent a bad block is dropped, and sources that shared one are dropped after three.
+
+With a plain `urn:sha1:` link, or when no source offers a tree, the file is checked once at the end.
 
 ## Gnutella2 (G2)
 
 **Module**: `engine/g2/`
 
-URI scheme: `g2://host[:port]/sha1/<base32>?xl=<bytes>&dn=<name>`. Default port `6346`. No G2 wire protocol is implemented; `run_g2_download` reuses the Gnutella `fetch_by_urn` path with a hardcoded `/uri-res/N2R` route since both networks serve content over the same peer-to-peer HTTP/1.1 endpoint. Same single-source fetch, length check, resume, and SHA-1 verification as Gnutella. Removing a Gnutella or G2 task deletes its `.part` file.
+```text
+g2://host[:port]/sha1/<base32>?xl=<bytes>&dn=<file name>&xs=<source>&as=<source>
+g2://host[:port]/bitprint/<sha1>.<tree root>?xl=<bytes>&dn=<file name>
+```
 
-## giFT IPC bridge
-
-**Module**: `engine/gift/`
-
-URI scheme: `gift://<inner-uri>`. Off by default. When `gift-enabled` is `true`, the handler connects to a locally-running `giftd` daemon (default `127.0.0.1:1213`, override with `gift-host` / `gift-port`) over its line-oriented IPC socket and forwards the inner URI verbatim. Status is parsed from `TRANSFER STATUS id=… total=… done=… state=active|complete|...` lines so progress bars work like any other transfer. Cancelling the task issues a `TRANSFER REMOVE id=…` to giftd.
+The parts mean the same as in a Gnutella link, and `urn=urn:sha1:…` or `urn=urn:bitprint:…` in the query is accepted in place of the path. G2 hosts serve files over the same HTTP endpoint, so the download runs exactly as described for Gnutella, including the extra sources and the per-block checks. The G2 network protocol itself is not implemented.
 
 <Callout type="info">
-The legacy P2P stacks (ADC/Direct Connect, Gnutella, G2, giFT) are best-effort and depend on the public network still being reachable. They share the engine's progress/cancel/auto-retry plumbing but bypass the multi-threaded HTTP downloader. ADC/Direct Connect currently only parses URIs and cannot transfer; giFT is off unless a local `giftd` is running and `gift-enabled` is set.
+Direct Connect, Gnutella and G2 downloads depend on other people's computers being reachable, and they do not use the multi-connection HTTP downloader. They share the engine's progress, pause and retry handling. giFT links (`gift://`) are no longer supported.
 </Callout>
 
 ## RSS
@@ -355,7 +399,7 @@ configuration.
 
 ## Protocol Routing
 
-The Tauri `add_uri` command and the desktop **Add Task** modal sniff the URI scheme to dispatch transparently. The raw JSON-RPC layer keeps protocol-specific methods so that aria2-style clients still know exactly what they're calling:
+`RisukoCore::add_uri` and the **Add Task** dialog sniff the URI scheme to dispatch transparently. The raw JSON-RPC layer keeps protocol-specific methods so that aria2-style clients still know exactly what they're calling:
 
 | Protocol | URI scheme(s) | RPC Method | Node.js Function | CLI |
 |----------|---------------|-----------|-----------------|-----|
@@ -367,11 +411,10 @@ The Tauri `add_uri` command and the desktop **Add Task** modal sniff the URI sch
 | M3U8/HLS | `*.m3u8`, `*.m3u` | `risuko.addUri` (sniffed) | `addM3u8` | — |
 | FTP/SFTP | `ftp(s)://`, `sftp://` | `risuko.addUri` (sniffed) | `addFtp` | — |
 | Media (yt-dlp) | media host allowlist (~26 sites) | `risuko.addMedia` | — | `risuko download <url>` |
-| ADC / Direct Connect | `adc(s)://`, `dchub://`, `nmdc://` | `risuko.addUri` (sniffed) | — | — |
+| ADC / Direct Connect | `adc://`, `adcs://` | `risuko.addUri` (sniffed) | — | — |
 | Gnutella 0.6 | `gnutella://`, `gnet://` | `risuko.addUri` (sniffed) | — | — |
 | Gnutella2 (G2) | `g2://` | `risuko.addUri` (sniffed) | — | — |
-| giFT IPC | `gift://` | `risuko.addUri` (sniffed) | — | — |
 
-Magnet links are sniffed inside `add_http_task`, the shared target of `risuko.addUri`, so the CLI and aria2-style clients add magnets too — a `magnet:` URI is routed to the torrent handler wherever it enters. Scheme sniffing for M3U8, FTP, and the legacy P2P protocols still lives only in the Tauri `add_uri` command, so a `.m3u8`, `ftp://`, or `gnutella://` URL sent over plain JSON-RPC is enqueued as an HTTP task. The CLI's `download` command distinguishes `.torrent` files (path ends with `.torrent` and exists on disk → `risuko.addTorrent`) and media URLs (`is_media_uri` or `--ytdlp` → `risuko.addMedia`); everything else, magnets included, is passed to `risuko.addUri`. The Node.js API also offers protocol-specific functions (`addTorrent`, `addMagnet`, `addEd2k`, `addM3u8`, `addFtp`) that call the engine directly without scheme sniffing.
+Magnet links are sniffed inside `add_http_task`, the shared target of `risuko.addUri`, so the CLI and aria2-style clients add magnets too — a `magnet:` URI is routed to the torrent handler wherever it enters. Scheme sniffing for M3U8, FTP, and the legacy P2P protocols lives in `RisukoCore::add_uri` (used by the desktop and Android apps), so a `.m3u8`, `ftp://`, or `gnutella://` URL sent over plain JSON-RPC is enqueued as an HTTP task. The CLI's `download` command distinguishes `.torrent` files (path ends with `.torrent` and exists on disk → `risuko.addTorrent`) and media URLs (`is_media_uri` or `--ytdlp` → `risuko.addMedia`); everything else, magnets included, is passed to `risuko.addUri`. The Node.js API also offers protocol-specific functions (`addTorrent`, `addMagnet`, `addEd2k`, `addM3u8`, `addFtp`) that call the engine directly without scheme sniffing.
 
 Over JSON-RPC, a task or global option may not save outside the download folders (`dir`, or an `out` that leaves the save folder) or name a local file for the engine to read (`load-cookies`, `netrc-path`, the yt-dlp `cookies` file, and an `sftp-private-key` given as a path rather than pasted key text) unless the system option `rpc-allow-any-dir` (**Let RPC clients use any local path**) is on. It is off by default and cannot be changed over RPC. Creating torrents, registering shares and the completion-script options are not available over RPC at all.

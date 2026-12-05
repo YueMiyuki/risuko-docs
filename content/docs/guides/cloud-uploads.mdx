@@ -19,7 +19,7 @@ The CLI and Node.js API do not yet expose sink management.
 |----------|-------|
 | **WebDAV** | Single `PUT` per file with optional Basic auth. Supports skipping TLS verification for self-signed homelab servers. Issues `MKCOL` for missing parent directories. |
 | **S3 (and compatible)** | SigV4 with `UNSIGNED-PAYLOAD`. Files up to 128 MiB use a single `PUT`; larger files use a 3-step multipart upload (Initiate → `UploadPart` × N → Complete) with 64 MiB parts (larger for very big files, to stay under 10,000 parts), four parts in flight at once, and a best-effort `DELETE` to abort orphaned uploads on failure. Tested against AWS S3, MinIO, Backblaze B2 (S3 API), Cloudflare R2, Wasabi, and Garage. Supports both virtual-hosted and path-style addressing. |
-| **SFTP** | SSH File Transfer Protocol via `russh` + `russh-sftp`. Authenticates with the private key first, falling back to the password (PEM-encoded OpenSSH or PKCS#1; RSA keys sign with `rsa-sha2`). Server host keys are pinned on first use (TOFU) and stored in `<OS config dir>/risuko/sftp_known_hosts.json`; subsequent mismatches are refused, and so is every connection while that file exists but cannot be read, until it is repaired or removed. Files are written to `<name>.part` and renamed when the transfer completes. |
+| **SFTP** | SSH File Transfer Protocol via `russh` + `russh-sftp`. Authenticates with the private key first, falling back to the password (PEM-encoded OpenSSH or PKCS#1; RSA keys sign with `rsa-sha2`). Server host keys are pinned on first use (TOFU) and stored in `sftp_known_hosts.json` in the app config directory (falling back to `<OS config dir>/risuko/sftp_known_hosts.json` when no config directory is set); subsequent mismatches are refused, and so is every connection while that file exists but cannot be read, until it is repaired or removed. Files are written to `<name>.part` and renamed when the transfer completes. |
 | **FTP / FTPS** | Plain FTP, implicit FTPS (port `990`), or explicit FTPS (`AUTH TLS` on any other port) via `suppaftp`. Anonymous mode is automatic when no username is supplied. Optional `insecure` flag skips TLS certificate verification. Passive-mode data connections go to the address you connected to rather than the one in the server's reply, which keeps servers behind NAT working. Files are written to `<name>.part` and renamed when the transfer completes. |
 
 ## Sink Configuration
@@ -104,7 +104,7 @@ A rule can filter on:
 | `categories` | File-category names (`music`, `video`, `image`, `document`, `compressed`, `program`) |
 | `extensions` | Lowercase file extensions without a leading dot (e.g. `mp4`, `iso`) |
 | `minSize` / `maxSize` | Inclusive size bounds in bytes |
-| `taskKinds` | Task kinds, matched case-insensitively: `http`, `media`, `torrent`, `ed2k`, `m3u8`, `ftp`, `metalink`, `usenet`, `adc`, `gnutella`, `g2`, `gift` |
+| `taskKinds` | Task kinds, matched case-insensitively: `http`, `media`, `torrent`, `ed2k`, `m3u8`, `ftp`, `metalink`, `usenet`, `adc`, `gnutella`, `g2` |
 
 A rule with no fields matches everything. Disabled rules are skipped.
 
@@ -117,7 +117,7 @@ there is no preference or command for it, so uploads run two at a time.
 
 ## Job Lifecycle
 
-Each scheduled upload becomes an **`UploadJob`** that emits Tauri events as
+Each scheduled upload becomes an **`UploadJob`** that emits core events as
 its status changes:
 
 | Event | When |
@@ -129,12 +129,14 @@ its status changes:
 | `engine:upload-cancelled` | Job cancelled — while still queued or in-flight |
 
 Live byte progress is folded into job snapshots returned by
-`list_upload_jobs` — the frontend does not receive a separate event per
+`list_upload_jobs` — the UI does not receive a separate event per
 flushed chunk.
 
-Jobs can be cancelled at any point, including while still queued. Only the
-most recent 200 finished jobs (complete / failed / cancelled) are kept;
-older ones are pruned. Queued and active jobs are never evicted.
+Jobs can be cancelled at any point, including while still queued. On desktop
+shutdown, active uploads are waited on briefly to finish cleanly before
+remaining jobs are cancelled. Only the most recent 200 finished jobs
+(complete / failed / cancelled) are kept; older ones are pruned. Queued and
+active jobs are never evicted.
 
 ## Retries
 

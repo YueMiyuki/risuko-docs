@@ -42,24 +42,23 @@ and controls its own redirects and secondary requests, so media hosts beyond
 the initial URL may not follow Risuko's bypass list.
 
 For application updates, Risuko evaluates the bypass list against the signed
-manifest endpoint before starting the updater check. The Tauri updater then
+manifest endpoint before starting the updater check. The desktop updater then
 keeps that one direct-or-proxied choice for the selected package download and
 its redirects; it does not re-evaluate the bypass list for the package host.
 
-RSS feeds, cloud-upload providers, and ADC/Direct Connect do not use either
-application proxy. A VPN or operating-system proxy is outside Risuko's
+RSS feeds and cloud-upload providers do not use either application proxy. A VPN or operating-system proxy is outside Risuko's
 configuration.
 
 ## P2P proxy
 
 Enable **P2P proxy** separately. It covers BitTorrent peers, HTTP and UDP
 tracker announces, WebSeed requests, DHT, µTP, eD2K server/peer connections
-and Kad, plus the Gnutella, G2, and giFT handlers. LSD multicast and UPnP /
+and Kad, plus Direct Connect hubs and users, Gnutella, and G2. LSD multicast and UPnP /
 NAT-PMP port forwarding stay on the local network.
 
 | Field | Used for |
 | --- | --- |
-| **TCP proxy server** / **TCP proxy bypass** | TCP peer connections, HTTP tracker announces, WebSeed requests, eD2K TCP, Gnutella/G2/giFT |
+| **TCP proxy server** / **TCP proxy bypass** | TCP peer connections, HTTP tracker announces, WebSeed requests, eD2K TCP, Direct Connect, Gnutella/G2 |
 | **UDP proxy server** / **UDP proxy bypass** | DHT, UDP trackers, µTP, and eMule Kad. Leave blank to reuse the TCP P2P route |
 
 SOCKS5 or SOCKS5H is required for DHT, UDP trackers, µTP, and Kad. An HTTP

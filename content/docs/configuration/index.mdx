@@ -115,12 +115,12 @@ await risuko.changeGlobalOption({
 
 ### Desktop App
 
-These keys are read by the Tauri desktop app. They are stored in `user.json`
+These keys are read by the desktop app. They are stored in `user.json`
 and are not part of the engine's JSON-RPC surface.
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `auto-check-update` | `false` | Automatically check the Tauri updater endpoint for signed release updates. Desktop-only and opt-in on every platform |
+| `auto-check-update` | `false` | Automatically check the Risuko updater endpoint for signed release updates. Desktop-only and opt-in on every platform |
 | `last-check-update-time` | `0` | Last update-check timestamp recorded by the app |
 | `legal-accepted` | `false` | First-launch Terms/Privacy acceptance flag; device-local and excluded from cloud sync |
 | `clipboard-watch` | `true` on desktop | Watch the clipboard for download links and show a prompt. Not created on Android |
@@ -166,7 +166,7 @@ See the [Proxy Support guide](/docs/guides/proxy) for URL schemes, scopes, and b
 |-----|---------|-------------|
 | `all-proxy` | — | HTTP-profile proxy server URL derived from `proxy.http`. Accepts `http://`, `socks5://`, or `socks5h://`. Used for HTTP/HTTPS, Metalink, HLS, yt-dlp, FTP/FTPS/SFTP, and Usenet when the **Download** scope is selected |
 | `no-proxy` | — | Bypass list for `all-proxy`, one entry per line (comma-separated also accepted). Accepts hosts (`example.com`, matching subdomains too), `host:port`, IP literals, CIDR ranges (`10.0.0.0/8`), and `*` to bypass everything. Matching is case-insensitive; `localhost`, `*.localhost`, and loopback addresses are always bypassed. Unparseable entries are dropped |
-| `p2p-proxy` | — | P2P TCP proxy URL derived from `proxy.p2p`. Same schemes as `all-proxy`. Used for BitTorrent TCP peers and HTTP tracker announces, eD2K TCP, Gnutella, G2, and giFT |
+| `p2p-proxy` | — | P2P TCP proxy URL derived from `proxy.p2p`. Same schemes as `all-proxy`. Used for BitTorrent TCP peers and HTTP tracker announces, eD2K TCP, Direct Connect, Gnutella, and G2 |
 | `p2p-no-proxy` | — | Bypass list for `p2p-proxy` (same syntax as `no-proxy`) |
 | `p2p-udp-proxy` | — | Optional P2P UDP proxy URL. When empty, UDP traffic reuses `p2p-proxy`. SOCKS5/SOCKS5H is required for DHT, UDP trackers, µTP, and Kad; an HTTP proxy cannot carry UDP |
 | `p2p-udp-no-proxy` | — | Bypass list for `p2p-udp-proxy` |
@@ -176,8 +176,9 @@ See the [Proxy Support guide](/docs/guides/proxy) for URL schemes, scopes, and b
 
 When enabled, hostnames are resolved by POSTing RFC 8484 wire-format queries
 (`application/dns-message`) to a DoH endpoint instead of using the system
-resolver. A and AAAA records are queried together and the answers cached in
-memory (smallest record TTL, clamped to 30–3600 s, plus a 5 s negative cache).
+resolver. DoH requests never follow HTTP redirects. A and AAAA records are
+queried together and the answers cached in memory (smallest record TTL, clamped
+to 30–3600 s, plus a 5 s negative cache).
 
 This applies to every HTTP client in the engine — downloads, m3u8 segments,
 RSS, WebDAV/S3 uploads, BitTorrent HTTP trackers, and UPnP. It does **not**
@@ -214,10 +215,11 @@ next connection without an engine restart.
 
 ### Low-Speed Auto-Recovery
 
-A separate watchdog from `lowest-speed-limit`. The renderer's `EngineClient`
-samples active task speeds, and any task whose `downloadSpeed` stays under
-`low-speed-threshold` for 5 consecutive polling ticks is force-paused and
-resumed (with a 30-second per-task cooldown between recovery cycles).
+A separate watchdog from `lowest-speed-limit`. The app core's runtime policy
+loop (`risuko-core`) samples active task speeds, and any task whose
+`downloadSpeed` stays under `low-speed-threshold` for 5 consecutive polling
+ticks is force-paused and resumed (with a 30-second per-task cooldown between
+recovery cycles).
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -227,7 +229,7 @@ resumed (with a 30-second per-task cooldown between recovery cycles).
 <Callout type="warn">
 Pause/resume only revives a single stalled TCP connection — useful for
 HTTP/HTTPS, FTP/SFTP, and HTTP-segment streams (`m3u8`, media/yt-dlp).
-Peer-swarm protocols (BitTorrent, ED2K, ADC, Gnutella, G2, giFT) are
+Peer-swarm protocols (BitTorrent, ED2K, ADC, Gnutella, G2) are
 **explicitly excluded** from this recovery: pause tears down peer
 connections, aborts in-flight tracker announces and choke negotiations, and
 the swarm spends minutes warming up again. Tasks whose `kind` is not in
@@ -330,7 +332,7 @@ See the [Task Routing guide](/docs/guides/task-routing).
 
 Run a script after every download finishes (success or failure). Per-task overrides are accepted via the desktop app's task options. See the [Completion Scripts guide](/docs/guides/completion-scripts).
 
-In the desktop app a script runs only after you approve its command and arguments in a native confirmation dialog. Approvals are stored per command and arguments pair in `completion-script-approvals.json` in the config directory, and a script that was not approved does not run. On Linux the dialog needs `zenity`; without it scripts run unconfirmed. The engine that `risuko serve` and `risuko download` run has no window to ask in, so it runs the script from `user.json` without confirmation. RPC clients cannot set these options.
+In the desktop app a script runs only after you approve its command and arguments in an in-app confirmation modal. Approvals are stored per command and arguments pair together with the executable's SHA-256 hash in `completion-script-approvals.json` in the config directory; an unapproved script or an executable whose hash changed on disk does not run until approved again. The engine that `risuko serve` and `risuko download` run has no window to ask in, so it runs the script from `user.json` without confirmation. RPC clients cannot set these options.
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -391,21 +393,15 @@ Task options must not include a username, password, archive password, or
 credential-bearing provider object. Risuko removes those values before it saves
 the task or returns it through RPC.
 
-### Saved Credentials
+### Saved logins
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `saved-credentials` | `[]` | Non-secret credential profile metadata (id, label, scope, username). Passwords and SSH private keys are stored separately in the OS keychain (`risuko-credentials` service) and never written to `user.json` |
+The login of each FTP or SFTP [cloud destination](/docs/guides/cloud-uploads) is offered when you add a download from the same server, and when you add another destination on it. A download keeps a reference to the destination (the `saved-login` task option), not the password or key, and the engine reads the login when it connects. The option is refused over JSON-RPC, and a login is only ever sent to the server it was saved for.
 
-### Legacy P2P / IPC stacks
+The `saved-credentials` list that earlier versions wrote to `user.json` is removed on first start, together with its copies in the OS keychain (`risuko-credentials` service). Nothing read it.
 
-| Key | Default | Description |
-|-----|---------|-------------|
-| `gift-enabled` | `false` | Allow `gift://` URIs to be forwarded to a local `giftd` daemon. Shown in Preferences -> Advanced next to the legacy protocol toggles; once enabled and a `giftd` is reachable, `gift://` links work |
-| `gift-host` | `127.0.0.1` | giFT daemon host (also in Preferences -> Advanced) |
-| `gift-port` | `1213` | giFT IPC port (also in Preferences -> Advanced) |
+### Legacy P2P
 
-The old `adc-hub`, `adc-nick`, `gnutella-cache`, and `g2-cache` keys are no longer listed by the app and nothing reads them. Gnutella and G2 downloads connect directly to the peer in the URI, and ADC / DC transfers are not implemented.
+The `gift-enabled`, `gift-host`, `gift-port`, `adc-hub`, `adc-nick`, `gnutella-cache`, and `g2-cache` keys are no longer used and nothing reads them. See [Protocols](/docs/architecture/protocols#adc--direct-connect) for what Direct Connect, Gnutella and G2 links can do.
 
 ### Logging
 

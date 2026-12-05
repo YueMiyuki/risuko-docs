@@ -13,8 +13,8 @@ value.
 ## Categories
 
 The report is grouped into the following categories. You can request a
-subset (or run the slow probes) by passing options to the underlying
-Tauri command — see [Programmatic Access](#programmatic-access) below.
+subset (or run the slow probes) by passing options to `risuko-core`'s health
+API — see [Programmatic Access](#programmatic-access) below.
 
 | Category | What it checks |
 |----------|----------------|
@@ -53,20 +53,19 @@ button:
 
 ## Programmatic Access
 
-The panel calls one Tauri command:
+The desktop and Android UIs call `RisukoCore::run_health_checks` directly in
+process:
 
-```ts
-import { invoke } from "@tauri-apps/api/core";
-
-const report = await invoke("run_health_checks", {
-  // Optional: limit to a subset of categories
-  categories: ["network", "bittorrent"],
-  // Optional: enable slow probes (proxy reachability, etc.)
-  slowProbes: true,
-});
+```rust
+let report = core
+    .run_health_checks(HealthCheckRequest {
+        categories: Some(vec!["network".into(), "bittorrent".into()]),
+        slow_probes: true,
+    })
+    .await;
 ```
 
-The response shape is:
+The serialized response shape is:
 
 ```ts
 type HealthStatus = "ok" | "warn" | "fail" | "skipped";
@@ -91,7 +90,7 @@ interface HealthReport {
 ```
 
 > [!INFO]
-> Health checks are not exposed over JSON-RPC. They depend on Tauri-side
+> Health checks are not exposed over JSON-RPC. They depend on host-side
 > state (autostart manager, sleep inhibitor) that the standalone CLI
 > engine does not own.
 

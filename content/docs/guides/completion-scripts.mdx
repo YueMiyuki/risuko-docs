@@ -8,11 +8,12 @@ configurable script. Use it to upload to a server, send a notification,
 trigger a transcoder, or update an external database.
 
 > [!INFO]
-> In the desktop app the script runs through the `run_completion_script` Tauri
-> command, and only after you have [approved](#approval) that command and
-> argument template. `risuko serve` and the CLI's temporary engine run it
-> themselves, without a prompt (see [Headless engines](#headless-engines)). The
-> Node.js API does not run completion scripts.
+> In the desktop app the script runs through `risuko-core`'s runtime policy
+> layer, and only after you have [approved](#approval) that command, argument
+> template, and executable binary. `risuko serve` and the CLI's temporary
+> engine run it themselves, without a prompt (see
+> [Headless engines](#headless-engines)). The Node.js API does not run
+> completion scripts.
 
 ## Configuration
 
@@ -39,10 +40,10 @@ real download. It asks for [approval](#approval) first, like a real run.
 
 ## Approval
 
-A script runs only after you have approved that exact command and argument
-template. Risuko asks in a native dialog that lists the program and its
-arguments, with **Allow** and **Don't Allow** buttons. The dialog is in English,
-or in Chinese when the language is `zh-CN` or `zh-TW`. It appears when:
+A script runs only after you have approved that exact command, argument
+template, and executable binary. Risuko asks in an in-app confirmation modal
+that lists the program and its arguments, with **Allow** and **Don't Allow**
+buttons. It appears when:
 
 - you save preferences with the script enabled and a command or arguments that
   were not approved yet. Declining cancels the save.
@@ -50,18 +51,16 @@ or in Chinese when the language is `zh-CN` or `zh-TW`. It appears when:
   task.
 - you press **Test Script**.
 - a finished task would run a command and arguments that were never approved,
-  for example after editing `user.json` by hand. Declining skips the run, and
-  Risuko does not ask again for that pair until the app restarts.
+  for example after editing `user.json` by hand or after the executable file
+  changed on disk. Declining skips the run, and Risuko does not ask again for
+  that pair until the app restarts.
 
-Approvals are stored per command and arguments pair in
-`completion-script-approvals.json` in the app config directory. Changing either
-one asks again; changing the timeout or the enabled switch does not. A command
-longer than 400 characters or arguments longer than 600 are refused without a
-dialog.
-
-On Linux the dialog is drawn by `zenity`. When it is not installed, scripts run
-without confirmation and Risuko logs a warning once. If the dialog cannot be
-shown for any other reason, the script does not run.
+Approvals are stored per command and arguments pair together with the
+executable's SHA-256 hash in `completion-script-approvals.json` in the app
+config directory. Changing the command, the arguments, or the executable's
+contents on disk invalidates the approval and prompts again; changing the
+timeout or the enabled switch does not. A command longer than 400 characters or
+arguments longer than 600 are refused without a dialog.
 
 ## Placeholders
 

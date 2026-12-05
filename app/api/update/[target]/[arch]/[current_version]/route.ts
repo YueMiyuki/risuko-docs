@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-// Tauri desktop updater endpoint
+// Desktop updater endpoint
 
 const MANIFEST_URL =
   "https://github.com/YueMiyuki/Risuko/releases/latest/download/latest.json";
@@ -31,7 +31,7 @@ function isNewer(latest: string, current: string): boolean {
   return false;
 }
 
-// 204 = "you're up to date" in the Tauri updater protocol.
+// 204 = "you're up to date" in the desktop updater protocol.
 const upToDate = () => new NextResponse(null, { status: 204 });
 
 const manifestUnavailable = () =>
@@ -79,7 +79,7 @@ export async function GET(
     return upToDate();
   }
 
-  // Flat per-platform response shape the Tauri v2 dynamic updater expects.
+  // Flat per-platform response shape the desktop updater expects.
   return NextResponse.json(
     {
       version: manifest.version,

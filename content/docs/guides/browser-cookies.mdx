@@ -93,53 +93,17 @@ User-Agent field is empty, it is filled with the browser's User-Agent.
 
 ## Programmatic Access
 
-The cookie commands are exposed as Tauri IPC calls:
+The desktop UI calls `RisukoCore`'s in-process cookie methods directly
+(`crates/risuko-core`, backed by `risuko-cookies`):
 
-```ts
-import { invoke } from "@tauri-apps/api/core";
-
-// List installed browsers and their availability
-const browsers = await invoke("list_browsers_cmd");
-// [{ id: "chrome", name: "Google Chrome", available: true, userAgent: "..." }, ...]
-
-// Import cookies for a URL (http or https only) from a specific browser
-const result = await invoke("import_browser_cookies", {
-  browser: "chrome",
-  url: "https://example.com/file.zip",
-  persist: true, // save to the cookie store (default: true)
-  userAgent: "Mozilla/5.0 ...", // optional; falls back to the browser's default UA
-});
-// { host, userAgent, count, hasCfClearance, cookieNames, cookies }
-// cookies lists { name, domain, path, secure, httpOnly, expires } without values
-// Fails with "APP_BOUND_COOKIES_UNSUPPORTED" on Windows when none of the host's
-// cookies can be read because they use app-bound encryption (Chrome, Edge and
-// Brave 127+).
-
-// Capture the default browser's real User-Agent (opens a one-shot
-// localhost page in the browser; times out after 60 s)
-const { userAgent } = await invoke("capture_user_agent");
-
-// Re-queue an unfinished HTTP task. A non-empty cookie replaces the task's
-// Cookie option; leave it empty to drop the task's own cookie so the stored
-// cookies for its host apply. An empty userAgent keeps the task's current value
-await invoke("retry_with_cookies", {
-  gid: "abc123",
-  payload: {
-    cookie: "cf_clearance=...; other=value",
-    userAgent: "Mozilla/5.0 ...",
-  },
-});
-
-// List all saved cookie entries
-const entries = await invoke("list_cookie_entries");
-// [{ host, browserId, userAgent, cookieCount, importedAt, lastValidatedAt }]
-
-// Delete a saved entry (returns true if it existed)
-await invoke("delete_cookie_entry", { host: "example.com" });
-
-// Clear all saved entries
-await invoke("clear_cookie_entries");
-```
+| Method | Behaviour |
+|--------|-----------|
+| `list_browsers()` | Lists installed browsers and their availability (`id`, `name`, `available`, `userAgent`) |
+| `import_browser_cookies(browser, url, persist, user_agent)` | Imports cookies for an `http://` or `https://` URL from the chosen browser, optionally persisting to `browser_cookies.json`. Returns `{ host, userAgent, count, hasCfClearance, cookieNames, cookies }` without exposing cookie values. Fails with `APP_BOUND_COOKIES_UNSUPPORTED` on Windows when none of the host's cookies can be read because of Chrome/Edge/Brave 127+ app-bound encryption |
+| `capture_user_agent()` | Opens a one-shot localhost page in the default browser to capture its real User-Agent (times out after 60 s) |
+| `retry_with_cookies(gid, cookie, user_agent)` | Re-queues an unfinished HTTP task. A non-empty `cookie` replaces the task's `Cookie` option; leaving it empty drops the task's own cookie so stored host cookies apply. An empty `user_agent` keeps the current value |
+| `list_cookie_entries()` | Lists saved cookie entries (`host`, `browserId`, `userAgent`, `cookieCount`, `importedAt`, `lastValidatedAt`) |
+| `delete_cookie_entry(host)` / `clear_cookie_entries()` | Deletes a saved host entry or clears the store |
 
 ## Cookie Files Over JSON-RPC
 

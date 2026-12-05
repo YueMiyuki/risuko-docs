@@ -81,7 +81,7 @@ and either match in priority order (`AnyMatch`, the default) or by best
 score across the active set (`BestMatch`).
 
 Each rule supports the following knobs (`RssRule` in
-[`engine/rss/types.rs`](https://github.com/YueMiyuki/Risuko/blob/master/src-tauri/risuko-engine/src/engine/rss/types.rs)):
+[`engine/rss/types.rs`](https://github.com/YueMiyuki/Risuko/blob/master/crates/risuko-engine/src/engine/rss/types.rs)):
 
 | Field | Description |
 |-------|-------------|
@@ -102,7 +102,7 @@ Feed bodies are capped at 8 MiB. Size bounds apply only when the feed reports an
 
 Title metadata (series, season, episode, quality, codec, group) is extracted
 by the parser in
-[`engine/rss/parser.rs`](https://github.com/YueMiyuki/Risuko/blob/master/src-tauri/risuko-engine/src/engine/rss/parser.rs)
+[`engine/rss/parser.rs`](https://github.com/YueMiyuki/Risuko/blob/master/crates/risuko-engine/src/engine/rss/parser.rs)
 before rules run, so filters can address parsed fields directly without
 needing custom regex.
 

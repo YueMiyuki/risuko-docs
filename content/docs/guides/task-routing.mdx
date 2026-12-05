@@ -19,8 +19,8 @@ When a new task is created, the engine picks a filename hint:
   use an empty hint, so these last three don't route by content filename.
 - **Other protocols ignore `out`.** ED2K uses the filename embedded in the
   link, Metalink the first file's name, NZB the NZB title (then the first
-  file's name, then `usenet`), and ADC, Gnutella, G2, and giFT the name parsed
-  from the URI.
+  file's name, then `usenet`), and ADC, Gnutella, and G2 the name parsed from
+  the URI.
 
 A trailing `.part` on the hint is ignored, so desktop tasks (whose `out`
 carries a `.part` suffix while downloading) match on their final name. Desktop

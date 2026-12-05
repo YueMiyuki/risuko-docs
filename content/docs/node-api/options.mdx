@@ -89,7 +89,7 @@ await changeGlobalOption({ "max-overall-download-limit": "10485760" });
 
 ### Global Option Reference
 
-Defaults come from `src-tauri/risuko-engine/src/config/defaults.rs` and are stored as JSON numbers/strings; `changeGlobalOption` accepts either form. Speed-limit values also accept `K` (×1024), `M` (×1048576) and `G` (×1073741824) suffixes, e.g. `"512K"` or `"10M"`.
+Defaults come from `crates/risuko-engine/src/config/defaults.rs` and are stored as JSON numbers/strings; `changeGlobalOption` accepts either form. Speed-limit values also accept `K` (×1024), `M` (×1048576) and `G` (×1073741824) suffixes, e.g. `"512K"` or `"10M"`.
 
 | Key | Default | Description |
 |-----|---------|-------------|

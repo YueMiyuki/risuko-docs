@@ -3,9 +3,9 @@ title: Desktop App
 description: "Desktop workflows: scheduled starts, queue ordering, clipboard watch, creating torrents, mirrors, restarting tasks, RPC settings, updates, download stats, and Android notes."
 ---
 
-The desktop app layers Tauri-only workflows on top of the shared engine. These
-features are not exposed by the standalone CLI or the Node.js package unless
-noted below.
+The native GPUI desktop app layers host-level workflows from `risuko-core` on
+top of the shared engine. These features are not exposed by the standalone CLI
+or the Node.js package unless noted below.
 
 ## Scheduled Starts
 
@@ -25,13 +25,9 @@ the time arrives.
   example, because the app was not running), it stays scheduled with
   `scheduleMissed: true` and the app shows a missed-schedule dialog.
 
-Programmatic access is Tauri-only:
-
-```ts
-await invoke("set_task_schedule", { gid, startAt });
-await invoke("start_task_now", { gid });
-const tasks = await invoke("tell_scheduled", { offset: 0, num: 5000 });
-```
+These controls are part of the in-process `risuko-core` facade
+(`set_task_schedule`, `start_task_now`, and `tell_scheduled`) used by the
+desktop and Android apps rather than the JSON-RPC surface.
 
 ## Queue Ordering
 
@@ -39,15 +35,8 @@ Task rows can be dragged, or moved with the keyboard reorder handle, in the
 All, Active, Waiting, and Scheduled lists when default sorting is active and
 no text/tag filter is applied.
 
-The desktop drag path calls:
-
-```ts
-await invoke("reorder_tasks", {
-  gids: ["gid-a", "gid-b"],
-  targetGid: "gid-c",
-  after: true,
-});
-```
+The desktop drag path calls `RisukoCore::reorder_tasks` with the dragged GIDs,
+target GID, and placement side (`after`).
 
 The engine also exposes aria2-compatible `risuko.changePosition` over JSON-RPC
 for moving one waiting or paused task within the waiting queue.
@@ -65,8 +54,8 @@ On desktop platforms, Risuko watches the clipboard by default and shows a small
 prompt when copied text looks like a download link. Android does not run the
 clipboard monitor.
 
-The watcher always accepts magnet, ED2K, FTP/SFTP, ADC/DC, Gnutella, G2, giFT,
-M3U8, and `thunder://` links. For `http://` and `https://` links, it prompts
+The watcher always accepts magnet, ED2K, FTP/SFTP, ADC/DC, Gnutella, G2, M3U8,
+and `thunder://` links. For `http://` and `https://` links, it prompts
 only when the path ends with one of the configured extensions and is not a
 known media-site URL. Text longer than 8 KiB is ignored, and the same text does
 not prompt twice in a row.
@@ -159,14 +148,9 @@ Totals are stored under the `download_history_stats` storage key. The speed
 history is split into 30-day pieces under `download_history_speed_<n>` keys, and
 a save rewrites only the pieces that changed.
 
-Stats are desktop/Tauri data, not JSON-RPC or Node.js API data. The panel uses:
-
-```ts
-await invoke("record_download_stats_minute", { input });
-const view = await invoke("get_download_stats", { query });
-const data = await invoke("export_download_stats");
-await invoke("merge_download_stats", { data });
-```
+Stats are owned by `risuko-core` (not JSON-RPC or the Node.js API) and exposed
+to the desktop and Android UIs via `record_download_stats_minute`,
+`get_download_stats`, `export_download_stats`, and `merge_download_stats`.
 
 When cloud sync includes the `stats` category, the desktop app exports and
 merges this same stats store. `purge-record-on-start` clears the stats store on
@@ -174,7 +158,7 @@ startup along with completed/stopped task records.
 
 ## Updates And First Run
 
-Tagged release builds can ship Tauri updater artifacts. The app checks
+Tagged release builds ship minisign-signed updater artifacts. The app checks
 `https://risuko.app/api/update/{{target}}/{{arch}}/{{current_version}}`; the
 release workflow assembles the signed `latest.json` manifest from per-platform
 fragments.

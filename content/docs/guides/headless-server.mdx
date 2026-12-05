@@ -196,7 +196,7 @@ docker run -d \
 
 ## Session Persistence
 
-The engine automatically saves session state every 30 seconds, about a second after tasks are added or change state, and on shutdown. When restarted:
+The engine automatically saves session state every 30 seconds while changes are pending, about a second after tasks are added or change state, and on shutdown. When restarted:
 
 - Completed downloads are remembered
 - Downloads that were running come back paused; resuming one continues from where it left off

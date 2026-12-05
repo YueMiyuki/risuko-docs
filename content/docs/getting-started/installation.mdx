@@ -89,11 +89,23 @@ every build from a Cloudflare mirror, or from [GitHub Releases](https://github.c
 - **Windows** (x64 and x86): `.setup.exe` (NSIS installer, per-user) or `.portable.exe` (no install)
 - **Android**: `.apk` (one build per ABI: arm64-v8a, armeabi-v7a, x86_64 and x86), Android 7.0 or later
 
-Tagged desktop releases can include Tauri updater artifacts. The app checks the
-Risuko update endpoint for the current target/architecture/version and verifies
-the signed updater payload before installing it. Automatic update checks are
-disabled by default on every platform; enable `auto-check-update` from
-Preferences or `user.json` to opt in.
+Tagged desktop releases ship minisign-signed updater artifacts. The app checks
+the Risuko update endpoint for the current target/architecture/version and
+verifies the signed updater payload before installing it. Automatic update
+checks are disabled by default on every platform; enable `auto-check-update`
+from Preferences or `user.json` to opt in.
+
+### Checking a download
+
+From v1.3.0 on, every download on the release page comes with a `.sha256` file. Earlier releases have one only for the Windows installers and portable builds and the Linux AppImages. To check a download, put both files in the same folder and run:
+
+```bash
+# Linux / macOS
+shasum -a 256 -c Risuko_<version>_linux_x64.AppImage.sha256
+
+# Windows (PowerShell): compare this with the hash in the .sha256 file
+Get-FileHash .\Risuko_<version>_win32_x64.setup.exe -Algorithm SHA256
+```
 
 ### macOS: first launch
 
@@ -132,23 +144,6 @@ flatpak run app.risuko.Risuko
 
 Updates come through Flatpak, so the in-app updater is turned off here too.
 
-### Linux: WebKitGTK rendering
-
-On Linux, Risuko sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` and
-`WEBKIT_DISABLE_COMPOSITING_MODE=1` at startup when these variables are not
-already defined in the environment. This works around a WebKitGTK 2.42+
-crash on NVIDIA, virtualized GPUs, and Wayland sessions without a working
-GBM backend (`Could not create GBM EGL display: EGL_NOT_INITIALIZED.
-Aborting...` followed by SIGABRT before the window is shown). It also sets
-`__NV_DISABLE_EXPLICIT_SYNC=1`, an NVIDIA driver setting, the same way. Export
-any of these variables yourself before launching Risuko if you need to
-override the default.
-
-At startup Risuko writes the values of these and the other display variables
-it reads (`XDG_SESSION_TYPE`, `WAYLAND_DISPLAY`, `GDK_BACKEND` and so on) to
-its log on a line that starts with `Linux display environment:`. Include that
-line when you report a launch problem.
-
 ## Use App launcher
 
 Install @risuko/app globally:
@@ -171,21 +166,21 @@ If you need to build Risuko yourself:
 git clone https://github.com/YueMiyuki/risuko.git
 cd risuko
 
-# Install frontend dependencies
+# Install workspace tooling
 pnpm install
 
 # Build the CLI only
-cd src-tauri
+cd crates
 cargo build --release -p risuko-cli
 cd ..
 
-# Build the full desktop app (adds the per-platform Tauri config)
+# Build and bundle the native GPUI desktop app
 pnpm build
 ```
 
 ### Build Requirements
 
-- Rust 1.85+ (stable)
+- Rust 1.95+ (stable)
 - Node.js 22.18+
 - pnpm 11+
-- Platform-specific dependencies (see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/))
+- Native graphics/platform toolchain (Xcode Command Line Tools on macOS, MSVC on Windows, or Vulkan/Wayland/X11 development libraries on Linux)
