@@ -13,13 +13,6 @@ export const INSTALLS: {
     ],
   },
   {
-    manager: "WinGet",
-    items: [
-      { label: "desktop app", command: "winget install YueMiyuki.Risuko" },
-      { label: "CLI", command: "winget install YueMiyuki.Risuko.CLI" },
-    ],
-  },
-  {
     manager: "npm",
     items: [
       { label: "app + engine", command: "npm install -g @risuko/app" },

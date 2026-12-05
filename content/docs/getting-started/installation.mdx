@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: "Install the Risuko desktop app, CLI or Node.js bindings on macOS, Windows, Linux and Android via Homebrew, WinGet, npm, APT/DNF, Flatpak or standalone binaries."
+description: "Install the Risuko desktop app, CLI or Node.js bindings on macOS, Windows, Linux and Android via Homebrew, npm, APT/DNF, Flatpak or standalone binaries."
 ---
 
 Risuko distributes platform-specific binaries via npm. No Rust toolchain or native compilation is needed at install time.
@@ -18,12 +18,6 @@ or, use Homebrew (macOS and Linux):
 ```bash
 # CLI
 brew install yuemiyuki/risuko/risuko-cli
-```
-
-or WinGet (Windows):
-
-```powershell
-winget install YueMiyuki.Risuko.CLI
 ```
 
 This installs the `risuko` binary. Verify it works:
@@ -93,7 +87,7 @@ every build from a Cloudflare mirror, or from [GitHub Releases](https://github.c
 - **macOS**: `.dmg` (Intel and Apple Silicon), macOS 10.15 or later; see [macOS: first launch](#macos-first-launch)
 - **macOS (Homebrew)**: `brew install --cask yuemiyuki/risuko/risuko-app`
 - **Linux**: `.AppImage` (x64 and arm64) from the download page or GitHub Releases; for `.deb` and `.rpm` packages use the [APT and DNF repositories](#linux-apt-and-dnf) (`dl.risuko.app/apt` and `dl.risuko.app/rpm`) on Debian, Ubuntu and Fedora; or install via [Flatpak](#linux-flatpak)
-- **Windows** (x64 and x86): `.setup.exe` (NSIS installer, per-user), `.portable.exe` (no install), or WinGet (`winget install YueMiyuki.Risuko`)
+- **Windows** (x64 and x86): `.setup.exe` (NSIS installer, per-user) or `.portable.exe` (no install)
 - **Android**: `.apk` (one build per ABI: arm64-v8a, armeabi-v7a, x86_64 and x86), Android 7.0 or later
 
 Tagged desktop releases publish minisign-signed updater metadata. When you
@@ -145,7 +139,7 @@ These installs update through `apt` or `dnf`. The in-app updater is turned off f
 
 ### Linux: Flatpak
 
-Risuko is on Flathub as `app.risuko.Risuko`:
+Risuko is on [Flathub](https://flathub.org/en/apps/app.risuko.Risuko) as `app.risuko.Risuko`:
 
 ```bash
 flatpak install flathub app.risuko.Risuko

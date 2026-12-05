@@ -275,7 +275,7 @@ export default async function DownloadPage() {
               id="package-managers"
               no={platforms.length + 1}
               title="Package managers"
-              lede="Homebrew, WinGet, and npm"
+              lede="Homebrew and npm"
               parts={["packages"]}
             >
               <div className="installs">

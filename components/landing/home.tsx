@@ -564,7 +564,7 @@ function Sections() {
         title="Install Risuko your way"
         reference="Fig. 1 — assembled"
         reassemble
-        lede="Homebrew, WinGet, npm, or a direct download for macOS, Windows, Linux, and Android. Every release is published to GitHub with checksums and signatures."
+        lede="Homebrew, npm, or a direct download for macOS, Windows, Linux, and Android. Every release is published to GitHub with checksums and signatures."
       >
         <div className="installs">
           {INSTALLS.map((group) => (
