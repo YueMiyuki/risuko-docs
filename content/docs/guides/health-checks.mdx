@@ -18,23 +18,21 @@ API — see [Programmatic Access](#programmatic-access) below.
 
 | Category | What it checks |
 |----------|----------------|
-| `general` | Engine running state, uptime, app version, RPC endpoint, empty-secret warning when the RPC host is not loopback |
-| `network` | BT and DHT listen ports (the port each is bound to, with a warning when the configured ports were taken and another one was used; the DHT check is skipped when DHT is off or routed through a P2P proxy), ED2K Kad UDP binding and bootstrap state, IPv6 listener flag, HTTP, P2P, and P2P UDP proxy profiles (URL validity, reachability as a slow probe) |
-| `bittorrent` | Encryption policy, UPnP and NAT-PMP/PCP port mappings, LSD listener, BT session port and torrent count, DHT routing-table size (the details also say whether the node ID matches the external address), peer tuning limits, tracker reachability (slow probe) |
-| `disk` | Download directory writability, free space, file allocation strategy, recent save paths (failures demoted to warnings) |
-| `system` | Auto-launch state, "prevent sleep while downloading" toggle, OS-level sleep inhibitor activity |
-| `config` | Startup-only keys that changed since the engine started and need a restart to apply |
-| `logs` | Log directory location, error/warning counts in the latest log file's tail (last 1 MiB) |
-| `tools` | External helper presence in `PATH`: `yt-dlp` (fail if missing), `ffmpeg` (warn if missing — video+audio merge fallback). Skipped entirely on Android |
+| `general` | Engine running state, uptime, app version (`engine-status`), and configured RPC host and port (`rpc-endpoint`) |
+| `network` | HTTP proxy configuration (`http-proxy`, reachability probed when slow probes are enabled), direct internet connectivity (`internet`, slow probe), and ED2K Kad state and routing contact count (`kad`) |
+| `bittorrent` | Active BitTorrent listen port and DHT node count (`bt-listen`, skipped when BitTorrent is inactive), and active tracker URL count (`bt-trackers`) |
+| `disk` | Download directory existence and available free space (`download-dir`, warns below 2 GiB free) |
+| `system` | Keychain vault status vs. file fallback (`vault`), auto-launch state (`autostart`, when supplied by the host), and OS sleep-inhibitor activity (`sleep-inhibit`) |
+| `config` | Whether `rpc-secret` is set (`rpc-secret`, warns when empty) and whether `rpc-allow-any-dir` is enabled (`rpc-path-confinement`, warns when RPC clients can write to any local path) |
+| `logs` | Log directory file count and total size (`log-files`) |
+| `tools` | External helper presence in `PATH`: `yt-dlp` and `ffmpeg` (report `skipped` when not installed, since they are optional for media/M3U8). Omitted on Android |
 
 Each individual check returns one of:
 
 - `ok` — Healthy
-- `warn` — Working but suboptimal (e.g. UPnP / NAT-PMP enabled but the router answered neither)
-- `fail` — Broken (e.g. download dir not writable)
-- `skipped` — Not run (slow probe disabled, or feature inactive). The DHT
-  check also reports `skipped` while its routing table is still empty
-  during the first 60 s after engine start
+- `warn` — Working but suboptimal (e.g. low disk space or empty `rpc-secret`)
+- `fail` — Broken (e.g. engine stopped, download directory missing, or HTTP proxy unreachable during a slow probe)
+- `skipped` — Not run (slow probe disabled, feature inactive such as BitTorrent, or optional tool `yt-dlp` / `ffmpeg` not on `PATH`)
 
 The category status is the worst of its checks; the overall status is the
 worst across categories. Severity order is `fail` > `warn` > `skipped` >
@@ -57,12 +55,29 @@ The desktop and Android UIs call `RisukoCore::run_health_checks` directly in
 process:
 
 ```rust
+let categories = vec!["network".to_string(), "bittorrent".to_string()];
 let report = core
-    .run_health_checks(HealthCheckRequest {
-        categories: Some(vec!["network".into(), "bittorrent".into()]),
-        slow_probes: true,
-    })
-    .await;
+    .run_health_checks(
+        Some(&categories),
+        true,
+        HealthPlatformContext {
+            autostart_enabled: Some(false),
+            sleep_inhibit_active: false,
+            vault_enabled: false, // populated from core.vault.enabled()
+        },
+    )
+    .await?;
+```
+
+The method signature is:
+
+```rust
+pub async fn run_health_checks(
+    &self,
+    categories: Option<&[String]>,
+    slow_probes: bool,
+    platform: HealthPlatformContext,
+) -> Result<HealthReport, String>
 ```
 
 The serialized response shape is:
@@ -91,25 +106,20 @@ interface HealthReport {
 
 > [!INFO]
 > Health checks are not exposed over JSON-RPC. They depend on host-side
-> state (autostart manager, sleep inhibitor) that the standalone CLI
-> engine does not own.
+> state (autostart manager, sleep inhibitor, keychain vault) that the standalone
+> CLI engine does not own.
 
 ## When to Run Slow Probes
 
-Slow probes are skipped by default so the panel stays snappy. There are
-currently two:
+Slow probes are skipped by default so the panel stays snappy. Enabling slow
+probes (**Run Full Check** in the UI, or `slow_probes: true` in code) runs two
+network probes, each issuing `GET https://www.cloudflare.com/cdn-cgi/trace`
+with a 5 s timeout:
 
-- Proxy reachability: one `HEAD` request to
-  `https://www.cloudflare.com/cdn-cgi/trace` through each configured proxy
-  profile (HTTP, P2P, and P2P UDP when it differs from P2P), capped at 4 s
-  each.
-- Tracker reachability: a `HEAD` request per unique HTTP(S) tracker URL
-  across active, waiting, and paused torrents, 3 s timeout each, 8 in
-  flight at a time. UDP
-  and WebSocket trackers are skipped; an HTTP 400 response counts as
-  reachable (announce endpoints reject `HEAD` without a query). Requests go
-  through the P2P proxy (its TCP route and bypass list) when one is
-  configured, and the probe is skipped when that proxy URL is invalid.
+- **HTTP proxy reachability** (`http-proxy`): sent through `all-proxy` when an
+  HTTP proxy is configured.
+- **Direct internet connectivity** (`internet`): sent directly without a proxy.
 
-Re-run with `slowProbes: true` when you actually suspect outbound
+There are no separate P2P proxy or BitTorrent tracker reachability probes.
+Re-run with `slow_probes: true` when you suspect outbound HTTP or proxy
 connectivity is the issue.

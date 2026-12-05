@@ -86,6 +86,10 @@ local file:
 If a move target directory does not exist, Risuko creates it. Moves across
 filesystems fall back to copy + delete.
 
+Torrent tasks and seeding tasks always keep their local files (`keep`)
+regardless of the sink's configured `postAction`, so seeding data is never
+moved or deleted out from under active swarms.
+
 ## Routing: Default Sink + Rules
 
 When a download finishes, Risuko picks one sink (or none) using this order:
@@ -175,8 +179,8 @@ Use the **Test** button in the sink form to verify credentials before saving.
 ## Persistence
 
 Non-secret state — sinks, rules, the default-sink id, and the concurrency
-setting — is persisted under the `upload-sinks` key via the same
-`StorageBackend` trait used by RSS. In the desktop app that is the
+setting — is persisted under the `upload-sinks` key via the `StorageBackend`
+trait. In the desktop app that is the
 `upload-sinks` file in the app data directory, written atomically and, on Unix,
 readable only by your account. A file that cannot be parsed is moved aside as
 `upload-sinks.corrupt-<timestamp>`, and data that is valid JSON but not valid sink

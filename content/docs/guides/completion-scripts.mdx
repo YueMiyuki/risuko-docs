@@ -34,33 +34,26 @@ never contain whitespace. If you need shell features, wrap the pipeline in
 a dedicated shell script and point `completion-script-command` at it.
 
 The **Test Script** button in the same pane runs the command and arguments
-currently in the form once with sample values (`/tmp/risuko-test-file`, an
-all-zero hash, status `complete`) so you can validate it without waiting for a
-real download. It asks for [approval](#approval) first, like a real run.
+currently in the form directly once with sample values
+(`/tmp/risuko-test-file.bin`, an all-zero hash, status `complete`) so you can
+validate it without waiting for a real download.
 
 ## Approval
 
-A script runs only after you have approved that exact command, argument
-template, and executable binary. Risuko asks in an in-app confirmation modal
-that lists the program and its arguments, with **Allow** and **Don't Allow**
-buttons. It appears when:
-
-- you save preferences with the script enabled and a command or arguments that
-  were not approved yet. Declining cancels the save.
-- you add a task with a per-task script override. Declining cancels adding the
-  task.
-- you press **Test Script**.
-- a finished task would run a command and arguments that were never approved,
-  for example after editing `user.json` by hand or after the executable file
-  changed on disk. Declining skips the run, and Risuko does not ask again for
-  that pair until the app restarts.
+When a task finishes, a script runs only after you have approved that exact
+command, argument template, and executable binary. If the command and argument
+pair has not been approved yet (or the executable's contents changed on disk),
+Risuko opens an in-app confirmation modal listing the program and its arguments
+with **Yes** and **No** buttons. Declining skips the run, and Risuko does not
+ask again for that pair until the app restarts.
 
 Approvals are stored per command and arguments pair together with the
 executable's SHA-256 hash in `completion-script-approvals.json` in the app
 config directory. Changing the command, the arguments, or the executable's
 contents on disk invalidates the approval and prompts again; changing the
 timeout or the enabled switch does not. A command longer than 400 characters or
-arguments longer than 600 are refused without a dialog.
+arguments longer than 600 are refused without a dialog. **Test Script** runs
+directly from Preferences without prompting for approval.
 
 ## Placeholders
 
@@ -87,19 +80,18 @@ run the script.
 
 ## Per-Task Overrides
 
-Individual tasks can override the global settings from the Add Task
-dialog's advanced options. The overrides are stored as task option keys —
+Individual tasks can override the global settings through task option keys —
 `risuko-completion-script-command`, `risuko-completion-script-args`,
-`risuko-completion-script-timeout-ms`, and
-`risuko-completion-script-enabled` — which the app reads from the task
-when it finishes. The headless engine ignores them. Notably:
+`risuko-completion-script-timeout-ms`, and `risuko-completion-script-enabled` —
+which `risuko-core` reads from the task when it finishes. (The GPUI Add Task
+dialog does not currently expose form fields for per-task script overrides, and
+the headless engine ignores them.) Notably:
 
-- Setting a per-task command implicitly enables the script for that task,
-  even when the global switch is off — unless the override also sets
-  `risuko-completion-script-enabled: false` explicitly.
-- `risuko-completion-script-enabled: false` always wins, useful for opting
-  one noisy task out of the global script. The Add Task dialog writes it
-  automatically when the override toggle is on but no command is given.
+- Setting `risuko-completion-script-command` implicitly enables the script for
+  that task when `risuko-completion-script-enabled` is unset, even if the
+  global switch is off.
+- Setting `risuko-completion-script-enabled: false` always wins, useful for
+  opting a task out of the global script.
 - Timeout overrides are clamped to the same `1000`–`300000` ms range.
 - These keys cannot be set over JSON-RPC: when a task is added or changed
   through RPC, any option whose name, ignoring case and punctuation, begins with
@@ -107,14 +99,14 @@ when it finishes. The headless engine ignores them. Notably:
 
 ## Output Handling
 
-The run is fire-and-forget: it logs a one-line summary at `info` on
-success or `warn` on a non-zero exit, spawn failure, or timeout. The
-failure line includes the captured stderr; stdout is not logged by the desktop
-app (the headless engine logs it at `debug`). Both
-streams are captured and truncated to **8 KiB** with a `...[truncated]`
-marker. The **Test Script** button shows both captured streams in the UI,
-with the same 8 KiB truncation. Scripts that run past `completion-script-timeout-ms`
-are reported with `timed_out: true` and the process is killed.
+The run is fire-and-forget. The desktop app logs failures (non-zero exit, spawn
+failure, or timeout) at `warn` with the captured stderr (stdout is not logged
+and successful runs are silent); the headless engine logs success at `info`
+(and stdout at `debug`) and failures at `warn`. Both streams are captured and
+truncated to **8 KiB** with a `...[truncated]` marker. The **Test Script**
+button shows both captured streams in the UI, with the same 8 KiB truncation.
+Scripts that run past `completion-script-timeout-ms` are reported with
+`timed_out: true` and the process is killed.
 
 ## Headless Engines
 

@@ -252,26 +252,24 @@ deliberately not available over JSON-RPC.
 
 ### Desktop App
 
-Open **Task -> Create Torrent...**, or use the create-torrent button in the
-header of the **Add Task** dialog.
+Use the **Create Torrent** button in the **Add Task** dialog.
 
 | Field | Notes |
 |-------|-------|
 | **File** / **Folder** | The data to share. Symbolic links and `.DS_Store`, `Thumbs.db`, and `desktop.ini` are left out |
-| **Save the .torrent file to** | Defaults to the folder that holds the data. The file is named `<name>.torrent`, or `<name> (1).torrent` and so on when that name is taken |
-| **Format** | **Hybrid (v1 + v2)** (default), **v2 only**, or **v1 only** |
-| **Piece Size** | **Auto**, or 16 KiB to 32 MiB. Auto picks a size that gives about 1,500 pieces, between 16 KiB and 16 MiB |
-| **Trackers** | One URL per line; an empty line starts a new tier. The first is written as `announce`, and `announce-list` is added when there is more than one |
-| **Start seeding** | On by default. See [Seeding in place](#seeding-in-place) |
+| **Save the .torrent file to** | Defaults to your configured download folder (`dir`). The file is named `<name>.torrent`, or `<name> (1).torrent` and so on when that name is taken |
+| **Format** | **Hybrid (v1 + v2)** (default), **v2 only**, or **v1 only**. Piece size is chosen automatically from the total size |
+| **Trackers** | One URL per line; each non-empty line becomes its own tier |
+| **Comment** | Optional comment stored in the torrent |
 | **Private torrent** | Sets the `private` flag |
-| **Web seeds**, **Comment**, **Source** | Under **More options**. Web seeds are written as `url-list`; **Source** is the `source` tag some private trackers require |
+| **Start seeding** | On by default. See [Seeding in place](#seeding-in-place) |
 
-A hybrid torrent pads every file except the last to a piece boundary. When the
-padding would outweigh the data, as with a folder of many small files, the
-dialog shows how much padding it would add and offers **Use v2**.
+For custom piece sizes, web seeds (`url-list`), source tags, multi-URL tiers,
+and hybrid padding warnings, use [`risuko create-torrent`](#command-line).
 
-Hashing shows its progress and can be cancelled. When it finishes, the dialog
-lists the v1 and v2 info-hashes, the magnet link, and where the file was saved.
+Hashing shows a progress bar and can be cancelled by closing the dialog. When
+it finishes, the dialog shows where the `.torrent` file was saved and a button
+to copy the magnet link.
 
 ### Command Line
 

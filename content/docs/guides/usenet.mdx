@@ -120,8 +120,8 @@ percent only after the repaired outputs have been verified.
 
 A download that finishes with a caveat carries a `usenetWarning` code in its
 status, and the task details show it as a warning. The codes are
-`par2-unverified`, `archive-cleanup-unsupported`, and `cleanup-incomplete`; the
-sections below say when each appears.
+`par2-unverified` and `cleanup-incomplete`; the sections below say when each
+appears.
 
 Before a file is extended to the size its post declares, Risuko checks the free
 space of the destination and fails the task with
@@ -188,8 +188,8 @@ Risuko has archive safety primitives for ZIP, RAR, 7z, tar, and tar streams
 compressed with gzip, bzip2, xz, or zstd. Before an extraction stage writes a
 member, those checks reject absolute paths, traversal, backslashes, control
 characters, reserved Windows names, links, and special files. They also check
-entry counts, expanded bytes, individual entry size, nesting depth, compression
-ratio, free-space reserve, and active processing time.
+entry counts, expanded bytes, individual entry size, compression ratio,
+free-space reserve, and active processing time.
 
 The limits apply to the whole task, including PAR2 verification and repair.
 Paused time and time spent waiting for credentials do not count toward the
@@ -202,26 +202,23 @@ active-time limit.
 | Entries | 500,000 | 100,000 |
 | Total expanded data | 2 TiB | 256 GiB |
 | One entry | 512 GiB | 64 GiB |
-| Nesting depth | 16 | 16 |
 | Compression ratio | 1000:1 | 1000:1 |
 | Free-space reserve | 10 GiB | 2 GiB |
 | Active processing time | 6 hours | 2 hours |
 
 You can set global limits under **Preferences > Usenet > Archive safety**. A
 per-task `usenet-archive-limits` object can override selected values through
-`risuko.addNzb`. Any enforced safety limit above the platform default requires
-an explicit confirmation flag, `usenet-archive-limit-override-confirmed: true`.
-The app limits its controls to a finite four-times range. There is no unlimited
-override or unsafe-archive bypass.
+`risuko.addNzb`. Overrides are bounded to a finite four-times range of the
+platform default; there is no unlimited override or unsafe-archive bypass.
 
 The current Add Task form uses the global archive policy. It does not expose
 per-task Usenet archive controls yet.
 
 <Callout type="warn">
 The current Usenet worker completes assembly and PAR2 verification, but it does
-not yet invoke archive extraction. Archive volumes remain on disk, even when a
-delete-volumes cleanup mode is selected. This preserves the inputs needed to
-inspect or retry a task after incomplete processing.
+not yet invoke archive extraction. Archive volumes remain on disk. This
+preserves the inputs needed to inspect or retry a task after incomplete
+processing.
 </Callout>
 
 ## Cleanup
@@ -233,16 +230,12 @@ these global or per-task modes:
 |-------|-------------------------------|
 | `keep-all` | Keep PAR2 files and archive volumes |
 | `delete-par2` | Delete PAR2 files; keep archive volumes |
-| `delete-par2-and-volumes` | Delete PAR2 files and archive volumes after verified extraction |
 
-The app lists `delete-par2-and-archives` but keeps it disabled; the engine
-accepts it as an alias for `delete-par2-and-volumes`. Because the current
-worker does not extract archives, it treats both as `delete-par2` and the task
-carries the `archive-cleanup-unsupported` warning. Risuko never deletes the task
-manifest or resume sidecars as part of cleanup. On a read-only destination, a
-cleanup failure does not turn an otherwise verified download into a retryable
-transfer failure; the task finishes with the `cleanup-incomplete` warning
-instead.
+The retired aliases `delete-par2-and-volumes` and `delete-par2-and-archives`
+are treated as `delete-par2`. Risuko never deletes the task manifest or resume
+sidecars as part of cleanup. On a read-only destination, a cleanup failure does
+not turn an otherwise verified download into a retryable transfer failure; the
+task finishes with the `cleanup-incomplete` warning instead.
 
 ## Cloud Sync and Secrets
 

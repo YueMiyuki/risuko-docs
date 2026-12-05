@@ -9,16 +9,15 @@ or the Node.js package unless noted below.
 
 ## Scheduled Starts
 
-The Add Task dialog has a **Time** field for URI batches. When set, Risuko
-stores the Unix timestamp in the task option `risuko-start-at`, creates the
-task with status `scheduled`, and keeps it out of the active worker queue until
-the time arrives.
+Waiting or paused non-torrent tasks can be scheduled from the task action menu's
+**Schedule** dialog (there is no Time field in the Add Task dialog). When
+scheduled, Risuko stores the Unix timestamp in the task option
+`risuko-start-at`, sets the task status to `scheduled`, and keeps it out of the
+active worker queue until the time arrives.
 
-- Torrent and magnet tasks are not schedulable. If a mixed batch contains
-  torrents or magnet links, the scheduled time applies only to the other items.
-- Waiting or paused non-torrent tasks can be scheduled from the task action
-  menu, and scheduled tasks can be rescheduled. Scheduled tasks show in the
-  **Scheduled** list.
+- Torrent and magnet tasks are not schedulable.
+- Scheduled tasks appear in the **Scheduled** list and can be rescheduled from
+  the task action menu.
 - **Start Now** clears `startAt` and moves the task back to `waiting`.
 - If Risuko notices a due task within 5 minutes of its start time, it starts
   it. If the task is more than 5 minutes overdue when Risuko checks (for
@@ -26,17 +25,18 @@ the time arrives.
   `scheduleMissed: true` and the app shows a missed-schedule dialog.
 
 These controls are part of the in-process `risuko-core` facade
-(`set_task_schedule`, `start_task_now`, and `tell_scheduled`) used by the
-desktop and Android apps rather than the JSON-RPC surface.
+(`set_task_schedule`, `start_task_now`, `get_missed_schedules`, and
+`list_tasks(TaskViewFilter::Scheduled, ...)`) used by the desktop and Android
+apps rather than the JSON-RPC surface.
 
 ## Queue Ordering
 
-Task rows can be dragged, or moved with the keyboard reorder handle, in the
-All, Active, Waiting, and Scheduled lists when default sorting is active and
-no text/tag filter is applied.
+In the All, Active, Waiting, and Scheduled lists (when default sorting is active
+and no text/tag filter is applied), click a task row's reorder grip to move it
+up one slot, or Shift-click the grip to move it down one slot.
 
-The desktop drag path calls `RisukoCore::reorder_tasks` with the dragged GIDs,
-target GID, and placement side (`after`).
+Each reorder action calls `RisukoCore::reorder_tasks` with the moved GID,
+target GID, and placement side.
 
 The engine also exposes aria2-compatible `risuko.changePosition` over JSON-RPC
 for moving one waiting or paused task within the waiting queue.
@@ -54,45 +54,42 @@ On desktop platforms, Risuko watches the clipboard by default and shows a small
 prompt when copied text looks like a download link. Android does not run the
 clipboard monitor.
 
-The watcher always accepts magnet, ED2K, FTP/SFTP, ADC/DC, Gnutella, G2, M3U8,
-and `thunder://` links. For `http://` and `https://` links, it prompts
-only when the path ends with one of the configured extensions and is not a
-known media-site URL. Text longer than 8 KiB is ignored, and the same text does
-not prompt twice in a row.
-
-On Linux, when the background monitor is not running (as under Wayland), Risuko
-checks the clipboard when the main window gains focus instead, using the same
-rules.
+The watcher always accepts `magnet:?xt=`, `ed2k://|file|`, `thunder://`,
+`flashget://`, `qqdl://`, `ftp://`, `ftps://`, and `sftp://` links. For
+`http://` and `https://` links, it prompts only when the last URL path segment
+ends with one of the configured extensions. Text longer than 8 KiB or
+containing newlines is ignored, and the same text does not prompt twice in a
+row.
 
 The relevant user config keys are:
 
 | Key | Default | Description |
 |-----|---------|-------------|
 | `clipboard-watch` | `true` on desktop | Enable the monitor |
-| `clipboard-watch-extensions` | Archive, installer, media, document, `.torrent`, `meta4`, and `metalink` extensions | Allowed HTTP(S) file extensions |
+| `clipboard-watch-extensions` | Archive, installer, media, document, `.m3u8`, `.torrent`, `.nzb`, `.meta4`, and `.metalink` extensions | Allowed HTTP(S) file extensions |
 | `clipboard-watch-notice-seen` | `false` on desktop | Local flag for the one-time notice |
 
 ## Create Torrent
 
-**Task > Create Torrent...**, or the Create Torrent button in the Add Task
-dialog header, opens a dialog that builds a `.torrent` file from a file or
-folder on this device. The standalone CLI has an equivalent
-[`risuko create-torrent`](/docs/cli/commands) command.
+The **Create Torrent** button in the **Add Task** dialog opens a dialog that
+builds a `.torrent` file from a file or folder on this device. The standalone
+CLI has an equivalent [`risuko create-torrent`](/docs/cli/commands#create-torrent)
+command with additional options.
 
-- **Format** is hybrid (v1 and v2, the default), v2 only, or v1 only. Hybrid pads
-  small files to a full piece, so the dialog warns when the padding would be
-  larger than the data and offers **Use v2**.
-- **Piece size** is chosen from the total size unless you pick one.
-- **Trackers** go one URL per line, and an empty line starts a new tier.
+- **Format** is hybrid (v1 and v2, the default), v2 only, or v1 only. Piece
+  size is chosen automatically from the total size in the desktop dialog.
+- **Save to** defaults to your configured download folder (`dir`).
+- **Trackers** go one URL per line, with each line becoming its own tier.
   **Private torrent** limits peers to those the trackers return and keeps DHT,
   PEX, and local discovery off.
-- **More options** holds web seeds, a comment, and a source tag.
+- **Comment** sets an optional torrent comment. (Custom piece size, web seeds,
+  and source tags are available through `risuko create-torrent` in the CLI.)
 - **Start seeding** (on by default) adds a seeding task that shares straight
   from the original files, so nothing is copied or downloaded again.
 
 The `.torrent` file is saved as `<name>.torrent` in the folder you choose, with
 a number added when that name is taken. When hashing finishes, the dialog shows
-the v1 and v2 info hashes and a magnet link.
+the saved file path and a button to copy the magnet link.
 
 Creating a torrent is a local action. It is not available over JSON-RPC.
 
@@ -102,10 +99,9 @@ The Add Task dialog has a **Mirrors** tab next to **Links**. Enter the URLs of
 one file, one per line. Risuko creates a single task with the first URL as the
 primary link and downloads the file's pieces from all mirrors at once.
 
-- Only plain `http://` and `https://` file links are accepted. Duplicates are
-  dropped. A link that is not http(s), points to an `.m3u8`, `.m3u`, or `.nzb`
-  file, or belongs to a media site is rejected; the dialog names the first one
-  and cannot submit until it is removed.
+- Only plain `http://` and `https://` file links are accepted. Case-insensitive
+  duplicates are dropped. Any link that is not `http(s)` or whose path ends in
+  `.m3u8`, `.m3u`, or `.nzb` is rejected and cannot be submitted until removed.
 - By default Risuko measures each mirror's speed and gives faster mirrors more of
   the connections. A mirror that fails or slows down hands its pieces to the
   others, and the last pieces go to the fastest mirror. With **Mirror selection**
@@ -131,8 +127,8 @@ and seed-time settings as BitTorrent, and its row shows **Seeding**. The
 applied when the engine restarts) controls eD2K uploading.
 
 The sidebar counts and the open list refresh when the engine adds or removes
-tasks, for example a task added over RPC, from the command line, or by an RSS
-rule. The engine sends at most one such signal per second.
+tasks, for example a task added over RPC or from the command line. The engine
+sends at most one such signal per second.
 
 **Preferences > Basic** has a **BitTorrent upload limit**. It caps BitTorrent
 uploads in addition to the overall upload limit, the lower of the two applies,
@@ -148,9 +144,10 @@ Totals are stored under the `download_history_stats` storage key. The speed
 history is split into 30-day pieces under `download_history_speed_<n>` keys, and
 a save rewrites only the pieces that changed.
 
-Stats are owned by `risuko-core` (not JSON-RPC or the Node.js API) and exposed
-to the desktop and Android UIs via `record_download_stats_minute`,
-`get_download_stats`, `export_download_stats`, and `merge_download_stats`.
+Stats are owned by `risuko-core` (backed by `DownloadStatsManager` in
+`risuko-engine`, not JSON-RPC or the Node.js API) and exposed to the desktop
+and Android UIs via `get_download_stats` and `get_stats_timeline`, while
+`RuntimePolicies` records per-minute samples from active tasks internally.
 
 When cloud sync includes the `stats` category, the desktop app exports and
 merges this same stats store. `purge-record-on-start` clears the stats store on
@@ -158,21 +155,17 @@ startup along with completed/stopped task records.
 
 ## Updates And First Run
 
-Tagged release builds ship minisign-signed updater artifacts. The app checks
-`https://risuko.app/api/update/{{target}}/{{arch}}/{{current_version}}`; the
-release workflow assembles the signed `latest.json` manifest from per-platform
-fragments.
-
-Before relaunching to install an update, the app stops the engine and saves
-the session. On Windows the installer closes the app, so the engine is stopped
-before the install starts; if the install fails, the engine is restarted and the
-tasks that were active are resumed.
+Tagged release builds publish minisign-signed updater metadata. When triggered
+from the app menu, tray menu, or **About** dialog, the GPUI desktop updater
+queries `https://risuko.app/api/update/<target>/<arch>/<current_version>`
+(honoring the `update-app` proxy scope and bypass list) and displays available
+update version details in the **About** modal. Automatic background checking,
+in-app downloading/installing, and relaunching are not yet implemented in the
+GPUI desktop app — download new releases from the [download page](/download) or
+GitHub Releases.
 
 Installs managed by a package manager (`.deb` and `.rpm` packages, Flatpak) do
-not offer in-app updates: the **Check for Updates** menu and tray items are
-hidden, and the package manager provides new versions. Builds without the
-updater signing key, such as local development builds, cannot install updates
-either.
+not offer in-app update checks: the package manager provides new versions.
 
 `auto-check-update` defaults to `false` on every platform. The first-launch
 legal gate is recorded with `legal-accepted`; this flag is local to the device
@@ -195,17 +188,12 @@ seeding, and errored tasks. Finished tasks cannot be edited.
 
 ## Restarting a Task
 
-**Restart Task** appears on failed, removed, and completed tasks.
-
-- On a failed or removed task it restarts that same task in place, so cookies,
-  user agent, referer, proxy, speed limits, mirrors, and a torrent's file
-  selection are kept. A removed torrent restarts from its magnet link, saved
-  metadata, or info hash. If none of those is left, or a removed Usenet task no
-  longer has its article list, Restart reports that the torrent or NZB has to be
-  added again.
-- On a completed task, or when you hold Alt while clicking, it opens the Add Task
-  dialog pre-filled with the task's link, folder, headers, connection count, and
-  file name, because downloading a finished file again is a new download.
+**Restart Task** appears on failed, removed, and completed tasks and calls
+`restart_task` directly in place, keeping cookies, user agent, referer, proxy,
+speed limits, mirrors, and a torrent's file selection. A removed torrent
+restarts from its magnet link, saved metadata, or info hash. If none of those is
+left, or a removed Usenet task no longer has its article list, Restart reports
+that the torrent or NZB has to be added again.
 
 ## RPC Server Settings
 

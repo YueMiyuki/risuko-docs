@@ -5,41 +5,46 @@ description: "Download many files at once with Risuko: per-URL renames, mirrors 
 
 ## Per-URL Rename Directive
 
-In the desktop app's **Add Task** dialog, append `Rename: <filename>` to any
-URL on its own line to override the output filename for just that link:
+In the desktop app's **Add Task** dialog, put `Rename: <filename>`,
+`rename=<filename>`, or `out=<filename>` on the **separate line immediately
+following** a URL to override the output filename for just that link:
 
 ```
-https://example.com/abc123/file.bin Rename: ubuntu.iso
-https://example.com/xyz/raw?id=42  Rename: report.pdf
+https://example.com/abc123/file.bin
+Rename: ubuntu.iso
+https://example.com/xyz/raw?id=42
+out=report.pdf
 https://example.com/another.zip
 ```
 
-- The directive is matched case-insensitively at the end of a line and
-  separated from the URL by whitespace.
-- Filenames may contain spaces; path separators (`/`, `\`) are rejected —
-  the directive is stripped from the line and the URL is used without a
-  rename.
-- A per-line `Rename:` always wins over the form-level **File name** field
+- The directive is matched case-insensitively at the start of its own line and
+  applies to the preceding link (it is not parsed at the end of a URL line).
+- Filenames may contain spaces, but unsafe names are rejected and ignored:
+  path separators (`/`, `\`), colons (`:`), control characters, dots-only names
+  (`. `, `..`, `...`), trailing `.` or space on Windows, and Windows reserved
+  device names (`CON`, `NUL`, `PRN`, etc.).
+- A per-URL rename always wins over the form-level **File name** field
   (which still supports the index expansion rule, e.g. `file-(01+1).zip`).
 - On a magnet link the rename is passed as the task's `out`, which only
   feeds [task routing](/docs/guides/task-routing); the downloaded files keep
   the names from the torrent metadata. `.torrent` files are added separately
   and are not affected.
 
-For `thunder://` links and `curl ...` paste-as-task lines, the directive is
-parsed off the line first; the remaining link or command is decoded
-afterwards.
+For `thunder://` links and `curl ...` paste-as-task entries, multi-line `curl`
+commands are joined first and `thunder://` links are decoded per line; placing
+a `Rename:` / `out=` directive on the following line sets that item's output
+filename.
 
 ## Mirrors Of One File
 
 The **Links** tab of the Add Task dialog makes one task per line. To download one
 file from several servers, use one of these instead:
 
-- The **Mirrors** tab. Paste one http(s) URL per line and they all become a single
-  task, named by the **File name** field when you set one. Duplicate lines (ignoring
-  case) are dropped. A line that is not a plain http(s) file link, such as another
-  scheme, a `.m3u8`, `.m3u` or `.nzb` URL, or a link to a media site, is reported
-  as "Not a plain http(s) file link:" and nothing is added until it is removed.
+- The **Mirrors** tab. Paste one `http(s)` URL per line (or whitespace-separated)
+  and they all become a single task, named by the **File name** field when you
+  set one. Case-insensitive duplicate URLs are dropped. Any URL that is not
+  `http://` or `https://`, or whose path ends in `.m3u8`, `.m3u`, or `.nzb`, is
+  rejected and nothing is added until it is removed.
 - The mirror box on a queued link. Expand a link on the **Links** tab and add
   mirror URLs ("Mirror URL (same file, another server)"). The card then shows
   "N sources". A mirror must be http(s) and differ from the link itself and from
@@ -81,24 +86,28 @@ every https mirror. It never goes to a plain `http://` mirror.
 
 ## Scheduled Starts
 
-The desktop app can hold URI tasks until a future time. In the Add Task dialog,
-set **Time** before submitting the batch; Risuko stores the Unix timestamp as
-the `risuko-start-at` task option and creates each item other than torrents
-and magnet links with status `scheduled`.
+The desktop app can hold non-torrent tasks until a future time. Open the
+**Schedule** dialog from a waiting or paused task's action menu (there is no
+Time field in the Add Task dialog); Risuko stores the Unix timestamp in the
+`risuko-start-at` task option and moves the task to status `scheduled`.
 
 - Scheduled items live in the **Scheduled** list until their `startAt` time.
-- Torrent and magnet items ignore the schedule field and start immediately.
-- From the task action menu, waiting or paused non-torrent tasks can be
-  scheduled, and scheduled tasks can be rescheduled or started now.
+- Torrent and magnet tasks are not schedulable.
+- Scheduled tasks can be rescheduled or started immediately from the task
+  action menu.
 - If the app misses the start time by more than 5 minutes, the task remains
   scheduled with `scheduleMissed: true` and the desktop app offers to start the
   missed tasks manually.
+- In `risuko-core`, scheduling is exposed via `set_task_schedule`,
+  `start_task_now`, `get_missed_schedules`, and
+  `list_tasks(TaskViewFilter::Scheduled, ...)`.
 
 ## Queue Order And Concurrency
 
-Drag task rows, or use the keyboard reorder handle, to move tasks in the All,
-Active, Waiting, and Scheduled lists when default sorting is active and no
-filter is applied. The order is persisted through the engine session.
+In the All, Active, Waiting, and Scheduled lists (when default sorting is active
+and no filter is applied), click a task row's reorder grip to move it up one
+slot, or Shift-click the grip to move it down one slot. The order is persisted
+through the engine session.
 
 For non-torrent tasks, `max-concurrent-downloads` is a strict queue cap. When a
 higher-priority waiting or due scheduled task should run, the engine preempts a
