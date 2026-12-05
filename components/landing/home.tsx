@@ -135,7 +135,7 @@ const PROTOCOLS = [
 ];
 
 const BENCH = [
-  { value: 92, label: "smaller binary", detail: "219.3 MB → 17.1 MB" },
+  { value: 92, label: "smaller binary", detail: "219.3 MB → 17.8 MB" },
   { value: 71, label: "less memory", detail: "~425 MB → 122 MB" },
   { value: 98, label: "less peak CPU", detail: "~145% → 2.6%" },
 ];
@@ -432,11 +432,11 @@ function Sections() {
           />
           <Contender
             name="Risuko"
-            size="17.1 MB · native Rust + GPUI"
+            size="17.8 MB · native Rust + GPUI"
             about={SHOTS.risukoAbout}
-            aboutAlt="macOS info panel for Risuko.app"
+            aboutAlt="macOS info panel for Risuko 2.0.0: 17.8 MB"
             chart="/showcases/risuko-perf.png"
-            chartAlt="psrecord chart of Risuko v1.4.0 idling for 60 seconds: memory flat at 122 MB, with CPU mostly under 1% (0.007% average) and a 2.6% peak"
+            chartAlt="psrecord chart of Risuko v2.0.0 idling for 60 seconds: memory flat at 122 MB, with CPU mostly under 1% (0.007% average) and a 2.6% peak"
             winner
           />
         </div>
@@ -449,7 +449,7 @@ function Sections() {
           >
             Motrix
           </a>{" "}
-          project (1.8.19, 219.3 MB) vs Risuko v1.4.0 (17.1 MB, native Rust +
+          project (1.8.19, 219.3 MB) vs Risuko v2.0.0 (17.8 MB, native Rust +
           GPUI), both on macOS. Profiles captured with{" "}
           <a
             href="https://github.com/astrofrog/psrecord"
@@ -540,7 +540,7 @@ function Sections() {
       <Section
         id="features"
         no="09"
-        title="Everything else packed into 17.1 MB"
+        title="Everything else packed into 17.8 MB"
         reference="Fig. 1 — hover an item to find it"
       >
         <ul className="index-list">
