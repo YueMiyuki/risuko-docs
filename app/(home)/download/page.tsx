@@ -55,7 +55,7 @@ const HINTS: Partial<Record<PlatformId, string>> = {
   windows:
     "The installer sets Risuko up for your account only. The portable build runs without installing.",
   linux:
-    "The AppImage runs on most distributions. Use the DEB or RPM package to install system-wide.",
+    "The AppImage runs on most distributions. For system-wide .deb or .rpm installs, use the APT (dl.risuko.app/apt) or DNF (dl.risuko.app/rpm) repositories, or install via Flatpak.",
   android: "Most phones and tablets need arm64-v8a.",
   cli: "Unpack the archive and put the risuko binary on your PATH.",
 };
@@ -275,7 +275,7 @@ export default async function DownloadPage() {
               id="package-managers"
               no={platforms.length + 1}
               title="Package managers"
-              lede="Homebrew and npm"
+              lede="Homebrew, WinGet, and npm"
               parts={["packages"]}
             >
               <div className="installs">

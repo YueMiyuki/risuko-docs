@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: "Install the Risuko desktop app, CLI or Node.js bindings on macOS, Windows, Linux and Android via Homebrew, npm, APT/DNF, Flatpak or standalone binaries."
+description: "Install the Risuko desktop app, CLI or Node.js bindings on macOS, Windows, Linux and Android via Homebrew, WinGet, npm, APT/DNF, Flatpak or standalone binaries."
 ---
 
 Risuko distributes platform-specific binaries via npm. No Rust toolchain or native compilation is needed at install time.
@@ -13,10 +13,17 @@ Install the `@risuko/cli` package globally:
 npm install -g @risuko/cli
 ```
 
-or, use Homebrew (macOS and Linux)
+or, use Homebrew (macOS and Linux):
+
 ```bash
 # CLI
 brew install yuemiyuki/risuko/risuko-cli
+```
+
+or WinGet (Windows):
+
+```powershell
+winget install YueMiyuki.Risuko.CLI
 ```
 
 This installs the `risuko` binary. Verify it works:
@@ -85,15 +92,18 @@ every build from a Cloudflare mirror, or from [GitHub Releases](https://github.c
 
 - **macOS**: `.dmg` (Intel and Apple Silicon), macOS 10.15 or later; see [macOS: first launch](#macos-first-launch)
 - **macOS (Homebrew)**: `brew install --cask yuemiyuki/risuko/risuko-app`
-- **Linux**: `.AppImage`, `.deb` or `.rpm` (x64 and arm64), the [APT and DNF repositories](#linux-apt-and-dnf) on Debian, Ubuntu and Fedora, or [Flatpak](#linux-flatpak)
-- **Windows** (x64 and x86): `.setup.exe` (NSIS installer, per-user) or `.portable.exe` (no install)
+- **Linux**: `.AppImage` (x64 and arm64) from the download page or GitHub Releases; for `.deb` and `.rpm` packages use the [APT and DNF repositories](#linux-apt-and-dnf) (`dl.risuko.app/apt` and `dl.risuko.app/rpm`) on Debian, Ubuntu and Fedora; or install via [Flatpak](#linux-flatpak)
+- **Windows** (x64 and x86): `.setup.exe` (NSIS installer, per-user), `.portable.exe` (no install), or WinGet (`winget install YueMiyuki.Risuko`)
 - **Android**: `.apk` (one build per ABI: arm64-v8a, armeabi-v7a, x86_64 and x86), Android 7.0 or later
 
-Tagged desktop releases ship minisign-signed updater artifacts. The app checks
-the Risuko update endpoint for the current target/architecture/version and
-verifies the signed updater payload before installing it. Automatic update
-checks are disabled by default on every platform; enable `auto-check-update`
-from Preferences or `user.json` to opt in.
+Tagged desktop releases publish minisign-signed updater metadata. When you
+trigger an update check from the menu, tray, or **About** dialog, the GPUI
+desktop app queries `https://risuko.app/api/update/<target>/<arch>/<current_version>`
+(honoring the `update-app` proxy scope and bypass list) and displays available
+update version details in the **About** modal. Automatic background checking,
+in-app downloading, and installer relaunch are not yet implemented in the GPUI
+app — download newer builds from the [download page](/download) or
+[GitHub Releases](https://github.com/YueMiyuki/risuko/releases).
 
 ### Checking a download
 
@@ -180,7 +190,7 @@ pnpm build
 
 ### Build Requirements
 
-- Rust 1.95+ (stable)
+- Rust 1.95+ (nightly toolchain)
 - Node.js 22.18+
-- pnpm 11+
-- Native graphics/platform toolchain (Xcode Command Line Tools on macOS, MSVC on Windows, or Vulkan/Wayland/X11 development libraries on Linux)
+- pnpm 12 (`pnpm@12.21.0`)
+- Native platform toolchain: Xcode Command Line Tools on macOS, MSVC on Windows, or Linux GPUI development packages (`libdbus-1-dev libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev pkg-config`)
