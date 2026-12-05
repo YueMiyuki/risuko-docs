@@ -3,7 +3,7 @@ title: Introduction
 description: Risuko is a Rust-powered multi-protocol download engine with a desktop app, CLI, and Node.js API.
 ---
 
-Risuko (Ri-su-ko) is a high-performance download engine written in Rust. It supports HTTP/HTTPS, BitTorrent (v1 + v2, including BEP-19 WebSeeds), ED2K (with Kad source discovery and uploading), Usenet/NZB, M3U8/HLS, FTP/FTPS/SFTP, media sites (via yt-dlp), Direct Connect (ADC) hubs, the legacy P2P networks Gnutella and G2, and RSS feeds.
+Risuko (Ri-su-ko) is a high-performance download engine written in Rust. It supports HTTP/HTTPS, BitTorrent (v1 + v2, including BEP-19 WebSeeds), ED2K (with Kad source discovery and uploading), Usenet/NZB, M3U8/HLS, FTP/FTPS/SFTP, media sites (via yt-dlp), Direct Connect (ADC) hubs, and the legacy P2P networks Gnutella and G2.
 
 The name means squirrel in Japanese, an energetic little creature that rapidly gathers and caches away every treasure it finds.
 
@@ -32,7 +32,6 @@ The engine also exposes an aria2-compatible JSON-RPC server (default port 16800)
 | ADC / Direct Connect | `adc://`, `adcs://` — finds the file on the hub by its hash and downloads it from several users at once, checked block by block. NMDC hubs are not supported |
 | Gnutella | `gnutella://` / `gnet://` — download by SHA-1 from several sources at once; no network search |
 | Gnutella2 (G2) | `g2://` — the same multi-source download from G2 hosts |
-| RSS | Feed subscriptions with rule-based automatic downloads |
 
 ## Cloud Upload Sinks
 

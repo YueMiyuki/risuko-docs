@@ -31,7 +31,7 @@ independently.
 | --- | --- |
 | **Download** | HTTP/HTTPS downloads, Metalink files, HLS/m3u8 segments, the initial media URL handed to yt-dlp, FTP/FTPS/SFTP, and Usenet/NNTP |
 | **Update Trackers** | Tracker-list source requests (the lists fetched in Preferences). BitTorrent tracker *announces* use the P2P profile, not this scope |
-| **Update Application** | The signed desktop update manifest and package download |
+| **Update Application** | Desktop update checks against `https://risuko.app/api/update/<target>/<arch>/<current_version>` |
 
 Implicit FTPS (port 990) cannot be proxied: such a download fails instead of
 connecting directly unless its host is in the bypass list.
@@ -41,12 +41,11 @@ redirect targets. yt-dlp receives a proxy option for the submitted media URL
 and controls its own redirects and secondary requests, so media hosts beyond
 the initial URL may not follow Risuko's bypass list.
 
-For application updates, Risuko evaluates the bypass list against the signed
-manifest endpoint before starting the updater check. The desktop updater then
-keeps that one direct-or-proxied choice for the selected package download and
-its redirects; it does not re-evaluate the bypass list for the package host.
+For application updates, Risuko evaluates the `update-app` scope and bypass
+list against `https://risuko.app/api/update/<target>/<arch>/<current_version>`
+when you run an update check from the menu, tray, or **About** dialog.
 
-RSS feeds and cloud-upload providers do not use either application proxy. A VPN or operating-system proxy is outside Risuko's
+Cloud-upload providers do not use either application proxy. A VPN or operating-system proxy is outside Risuko's
 configuration.
 
 ## P2P proxy

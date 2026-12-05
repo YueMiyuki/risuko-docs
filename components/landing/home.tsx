@@ -260,12 +260,6 @@ const FEATURES: {
   parts: PartId[];
 }[] = [
   {
-    title: "RSS subscriptions",
-    text: "Auto-download new items from any feed you follow.",
-    href: "/docs/guides/rss",
-    parts: ["handlers"],
-  },
-  {
     title: "Usenet & NZB",
     text: "Native Usenet support with NZB imports.",
     href: "/docs/guides/usenet",
@@ -570,7 +564,7 @@ function Sections() {
         title="Install Risuko your way"
         reference="Fig. 1 — assembled"
         reassemble
-        lede="Homebrew, npm, or a direct download for macOS, Windows, Linux, and Android. Every release is published to GitHub with checksums and signatures."
+        lede="Homebrew, WinGet, npm, or a direct download for macOS, Windows, Linux, and Android. Every release is published to GitHub with checksums and signatures."
       >
         <div className="installs">
           {INSTALLS.map((group) => (
