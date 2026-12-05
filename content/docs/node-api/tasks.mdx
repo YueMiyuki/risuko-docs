@@ -217,7 +217,8 @@ console.log(outcome.restarted, outcome.progressPreserved);
   options does the same: `split`, `max-download-limit`, `header`,
   `all-proxy`, `proxy`, `no-proxy`, `user-agent`, `referer`, `cookie`,
   `max-connection-per-server`, `min-split-size`, `checksum`, `ftp-user`,
-  `ftp-passwd`, `sftp-private-key`, `sftp-private-key-passphrase`.
+  `ftp-passwd`, `sftp-private-key`, `sftp-private-key-passphrase`,
+  `saved-login`.
 - Torrent tasks reject URI, `dir`, and `out` changes. `trackers` appends extra
   announce URLs (comma or newline separated) and is persisted on `bt-tracker`;
   it is rejected on non-torrent tasks and on private torrents.

@@ -1,6 +1,6 @@
 ---
 title: Command Reference
-description: "Every risuko CLI command with its options and output: download, status, pause and resume, files and peers, config, rss, serve, shutdown and create-torrent."
+description: "Every risuko CLI command with its options and output: download, status, pause and resume, files and peers, config, serve, shutdown and create-torrent."
 ---
 
 ## download
@@ -25,7 +25,7 @@ The command waits until the task ends. It exits 0 on completion, or 1 with `Down
 
 | Option | Short | Default | Description |
 |--------|-------|---------|-------------|
-| `--threads` | `-t` | `16` | Number of connections per download |
+| `--threads` | `-t` | — | Number of connections per download (unset by default; inherits engine `split`, built-in default `16`) |
 | `--dir` | `-d` | — | Download directory; a relative path is resolved against the current directory. A running engine may refuse folders outside its download folders (see below) |
 | `--out` | `-o` | — | Output filename |
 | `--header` | `-H` | — | HTTP header (repeatable) |
@@ -252,42 +252,6 @@ A key that is in neither group is not a known setting: it is stored in `user.jso
 
 ```bash
 risuko config list [--json]
-```
-
----
-
-## rss
-
-Manage RSS feed subscriptions.
-
-<Callout type="warn">
-The RSS CLI commands call RPC methods (`risuko.addRssFeed`, `risuko.getRssFeeds`, `risuko.refreshAllRssFeeds`, `risuko.removeRssFeed`) that are not yet implemented in the engine's RPC server. These commands will currently return a "method not found" error. RSS management is available directly in the desktop app.
-</Callout>
-
-### rss add
-
-```bash
-risuko rss add <url> [--rpc-port PORT] [--rpc-secret SECRET]
-```
-
-### rss list
-
-```bash
-risuko rss list [--rpc-port PORT] [--rpc-secret SECRET] [--json]
-```
-
-### rss refresh
-
-Refresh all RSS feeds and trigger new downloads.
-
-```bash
-risuko rss refresh [--rpc-port PORT] [--rpc-secret SECRET]
-```
-
-### rss remove
-
-```bash
-risuko rss remove <id> [--rpc-port PORT] [--rpc-secret SECRET]
 ```
 
 ---
