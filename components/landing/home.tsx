@@ -128,16 +128,16 @@ const PROTOCOLS = [
   "FTP / FTPS / SFTP",
   "M3U8 / HLS",
   "Usenet / NZB",
-  "ED2K",
-  "ADC / DC (links only)",
+  "ED2K + Kad",
+  "ADC / Direct Connect",
   "Gnutella / G2",
-  "giFT bridge (needs giftd)",
+  "Metalink & Media (yt-dlp)",
 ];
 
 const BENCH = [
-  { value: 84, label: "smaller binary", detail: "219.3 MB → 35 MB" },
-  { value: 72, label: "less memory", detail: "~425 MB → ~120 MB" },
-  { value: 83, label: "less peak CPU", detail: "~145% → 25%" },
+  { value: 92, label: "smaller binary", detail: "219.3 MB → 17.1 MB" },
+  { value: 71, label: "less memory", detail: "~425 MB → 122 MB" },
+  { value: 98, label: "less peak CPU", detail: "~145% → 2.6%" },
 ];
 
 function Contender({
@@ -342,7 +342,7 @@ function Sections() {
         eyebrow="Multi-protocol"
         title="One engine for HTTP, BitTorrent, Usenet and more"
         parts={["handlers"]}
-        lede="From plain HTTPS to BEP 52 hybrid torrents with WebSeed mirrors, HLS streams, Usenet, and a giFT IPC bridge. Add a URL or a magnet link and Risuko routes it to the right handler, all within a single unified queue."
+        lede="From plain HTTPS to BEP 52 hybrid torrents with WebSeed mirrors, HLS streams, Usenet, ED2K with Kad, and Direct Connect. Add a URL or a magnet link and Risuko routes it to the right handler, all within a single unified queue."
       >
         <ol className="spec-list">
           {PROTOCOLS.map((protocol, i) => (
@@ -412,9 +412,9 @@ function Sections() {
       <Section
         id="performance"
         no="05"
-        title="A quarter of Motrix’s memory. A sixth of its CPU."
+        title="A quarter of Motrix’s memory. Under 3% peak CPU."
         parts={["core"]}
-        lede="Risuko replaced the aria2 backend with a native Rust engine. Measured while idle with psrecord over 60 seconds, it uses dramatically less than the original Motrix it is based on, and its memory stays flat for the whole run."
+        lede="Risuko replaced Electron and aria2 with a native GPUI desktop interface and Rust engine. Measured while idle with psrecord over 60 seconds, memory stays flat at 122 MB with no external WebKit helpers, peak CPU stays at 2.6%, and idle CPU averages 0.007%."
       >
         <dl className="bench">
           {BENCH.map((b) => (
@@ -438,11 +438,11 @@ function Sections() {
           />
           <Contender
             name="Risuko"
-            size="35 MB · native Rust"
+            size="17.1 MB · native Rust + GPUI"
             about={SHOTS.risukoAbout}
-            aboutAlt="macOS info panel for Risuko 0.2.0: 19.6 MB"
+            aboutAlt="macOS info panel for Risuko.app"
             chart="/showcases/risuko-perf.png"
-            chartAlt="psrecord chart of Risuko idling for 60 seconds: memory flat near 128 MB, with CPU mostly under 2% and one spike to about 27%"
+            chartAlt="psrecord chart of Risuko v1.4.0 idling for 60 seconds: memory flat at 122 MB, with CPU mostly under 1% (0.007% average) and a 2.6% peak"
             winner
           />
         </div>
@@ -455,8 +455,8 @@ function Sections() {
           >
             Motrix
           </a>{" "}
-          project. The info panels above show the versions compared, Motrix
-          1.8.19 and Risuko 0.2.0, both on macOS. Profiles captured with{" "}
+          project (1.8.19, 219.3 MB) vs Risuko v1.4.0 (17.1 MB, native Rust +
+          GPUI), both on macOS. Profiles captured with{" "}
           <a
             href="https://github.com/astrofrog/psrecord"
             target="_blank"
@@ -546,7 +546,7 @@ function Sections() {
       <Section
         id="features"
         no="09"
-        title="Everything else packed into 35 MB"
+        title="Everything else packed into 17.1 MB"
         reference="Fig. 1 — hover an item to find it"
       >
         <ul className="index-list">
