@@ -58,9 +58,12 @@ export const privacyContent: LegalContent = {
             <p>
               We store your email address, or your GitHub ID and username, plus
               short-lived login codes and session tokens (sessions last about 30
-              days). We never receive or store a password. Your IP address is
-              read transiently from request headers for rate-limiting and is not
-              saved to a database.
+              days). We never receive or store a password. Raw IP addresses are
+              not stored: for general rate-limiting, your IP is read transiently
+              from request headers, and on magic-link sign-in requests, a
+              one-way SHA-256 hash of your IP address (or IPv6 <code>/64</code>{" "}
+              prefix) is stored in Cloudflare D1 for 1 hour to enforce per-IP
+              email rate limits before automatic purge.
             </p>
           </>
         ),
@@ -84,7 +87,8 @@ export const privacyContent: LegalContent = {
               clipboard only on your device to spot download links; contents are
               never sent anywhere and it can be turned off in Settings. If no
               system keychain is available, secrets fall back to a local config
-              file — see Cloud Sync for why that matters.
+              file on your device; current versions of Risuko strip secrets
+              before cloud sync.
             </p>
           </>
         ),
@@ -120,7 +124,7 @@ export const privacyContent: LegalContent = {
         icon: "cloud",
         title: "Cloud Sync",
         summary:
-          "Off by default. The setting categories you pick are stored on our server. Some categories can contain secrets — enable those only if you accept that.",
+          "Off by default. The setting categories you pick are stored on our server, with secrets stripped before upload.",
         body: (
           <>
             <p>
@@ -132,16 +136,15 @@ export const privacyContent: LegalContent = {
               those settings and their timestamps.
             </p>
             <p>
-              Be aware that{" "}
-              <strong>some categories can contain sensitive values</strong> —
-              proxy settings and cookie headers, FTP/SFTP passwords, SSH private
-              keys, and RPC secrets. When such a secret is held in your OS
-              keychain it stays out of sync; if it is stored inline (for
-              example, on a system without a keychain) and you enable that
-              category, it is transmitted to and stored on our server as part of
-              the settings blob. Enable only the categories you're comfortable
-              syncing. You can disable sync or delete your synced data at any
-              time.
+              Current versions of Risuko{" "}
+              <strong>strip secrets client-side before upload</strong> —
+              including <code>rpc-secret</code>, <code>pbh-rpc-secret</code>,
+              FTP/SFTP passwords, SSH private keys, <code>cookie</code> and{" "}
+              <code>header</code> values, proxy credentials, and private
+              trackers — and our backend rejects them for v2 clients. Older
+              versions of Risuko may have synced inline secrets when those
+              categories were enabled. You can disable sync or delete your
+              synced data at any time.
             </p>
           </>
         ),
@@ -160,7 +163,10 @@ export const privacyContent: LegalContent = {
               <strong>never uploaded to us</strong>. To connect two devices, our
               server briefly stores a rendezvous record — a pairing code, a
               connection ticket, and basic file metadata (names and sizes).
-              These records expire after about an hour and are single-use.
+              These records expire after about 1 hour. Once first resolved by
+              another account, a record stays valid for 2 minutes to allow
+              reconnect retries before expiring (lookups from the same account
+              remain valid up to the 1-hour expiry).
             </p>
             <p>
               The connection ticket includes the sender's network address, so
@@ -186,9 +192,11 @@ export const privacyContent: LegalContent = {
             browser's local cookie database (Chrome, Firefox, Edge, Brave,
             Safari, and others). Decrypting them may prompt your OS keychain or
             ask for elevation. Imported cookies are stored locally and used only
-            for your downloads — they are not sent to our servers (though the
-            generic cookie field is one of the syncable categories described
-            above).
+            for your downloads — they are never sent to our servers. Current
+            versions of Risuko also strip the generic <code>cookie</code> and{" "}
+            <code>header</code> settings client-side before cloud sync (and the
+            backend rejects them for v2 clients), though older versions may have
+            synced inline values if enabled.
           </p>
         ),
       },
@@ -200,12 +208,11 @@ export const privacyContent: LegalContent = {
           "The app can check for updates; the tracker list refreshes from public CDNs; the website uses aggregate analytics. None of this is tied to your account.",
         body: (
           <p>
-            If enabled, Risuko checks for updates from{" "}
-            <code>risuko.app</code>, sending your app version, operating
-            system, and architecture. The optional BitTorrent tracker list
-            refreshes from public CDNs (GitHub / jsDelivr). Our marketing
-            website uses privacy-friendly, aggregate analytics; the app does
-            not. None of this is linked to any account.
+            If enabled, Risuko checks for updates from <code>risuko.app</code>,
+            sending your app version, operating system, and architecture. The
+            optional BitTorrent tracker list refreshes from public CDNs (GitHub
+            / jsDelivr). Our marketing website uses privacy-friendly, aggregate
+            analytics; the app does not. None of this is linked to any account.
           </p>
         ),
       },
@@ -235,14 +242,17 @@ export const privacyContent: LegalContent = {
           <p>
             Our account, sync, and sharing backend runs on{" "}
             <strong>Cloudflare</strong> (Workers, the D1 database, and email
-            delivery for login codes). <strong>GitHub</strong> provides optional
-            OAuth sign-in and hosts release downloads. Update checks use{" "}
-            <strong>Vercel</strong> (which also serves the website and its
-            analytics), peer-to-peer relays use <strong>n0</strong>, and the
-            tracker list comes from public CDNs. Downloads, cloud-upload
-            destinations you configure, and media sites all involve the third
-            parties you point Risuko at. Each operates under its own privacy
-            practices.
+            delivery for login codes), and <strong>Cloudflare R2</strong> (
+            <code>dl.risuko.app</code>) serves release downloads, mirrors, and
+            Linux package repositories. <strong>GitHub</strong> provides
+            optional OAuth sign-in and also hosts release downloads. Update
+            checks use <strong>Vercel</strong> (which also serves the website
+            and its analytics), peer-to-peer relays use <strong>n0</strong>,
+            opening a share landing page in a browser loads fonts from{" "}
+            <strong>Google Fonts</strong>, and the tracker list comes from
+            public CDNs. Downloads, cloud-upload destinations you configure, and
+            media sites all involve the third parties you point Risuko at. Each
+            operates under its own privacy practices.
           </p>
         ),
       },
@@ -251,13 +261,14 @@ export const privacyContent: LegalContent = {
         icon: "clock",
         title: "Data Retention",
         summary:
-          "Login codes and share rendezvous expire within minutes to an hour; your account and synced settings stay until you delete them.",
+          "Login codes, hashed sign-in rate-limit records, and share rendezvous expire within minutes to an hour; your account and synced settings stay until you delete them.",
         body: (
           <p>
-            One-time login codes and file-sharing rendezvous records are
-            short-lived and purged automatically. Login sessions expire on their
-            own. Your account record and any synced settings are kept until you
-            delete them or close your account.
+            One-time login codes, hashed per-IP magic-link rate-limit entries (1
+            hour), and file-sharing rendezvous records are short-lived and
+            purged automatically. Login sessions expire on their own. Your
+            account record and any synced settings are kept until you delete
+            them or close your account.
           </p>
         ),
       },
@@ -266,16 +277,20 @@ export const privacyContent: LegalContent = {
         icon: "file-check",
         title: "Your Controls",
         summary:
-          "Every network feature is optional and reversible. Keep secrets in your keychain to keep them out of sync.",
+          "Every network feature is optional and reversible. Current versions strip secrets from cloud sync automatically.",
         body: (
           <p>
             Cloud sync, file sharing, browser-cookie import, update checks,
             tracker sync, and DNS-over-HTTPS are all optional and can be turned
-            off in Settings. Storing credentials in your OS keychain keeps them
-            off cloud sync entirely. You can clear Risuko's local data by
-            removing its configuration directory or uninstalling, and remove
-            your synced data or account by signing out or contacting us to
-            delete your server-side records.
+            off in Settings. Current versions of Risuko strip secrets (
+            <code>rpc-secret</code>, <code>pbh-rpc-secret</code>, FTP/SFTP
+            passwords, SSH keys, <code>cookie</code>, <code>header</code>, proxy
+            credentials, and private trackers) client-side before upload and
+            reject them on the backend for v2 clients; if an older version
+            synced inline secrets, you can overwrite or delete your synced data.
+            You can clear Risuko's local data by removing its configuration
+            directory or uninstalling, and remove your synced data or account by
+            signing out or contacting us to delete your server-side records.
           </p>
         ),
       },
@@ -341,8 +356,11 @@ export const privacyContent: LegalContent = {
             <p>
               我们存储你的邮箱地址，或你的 GitHub ID
               和用户名，以及短期有效的登录验证码和会话令牌（会话有效期约 30
-              天）。我们绝不接收或存储密码。你的 IP
-              地址仅从请求头中临时读取以用于限流，不会写入数据库。
+              天）。我们绝不接收或存储密码。我们不存储原始 IP
+              地址：常规限流仅从请求头中临时读取
+              IP；在请求魔法链接登录时，我们会在 Cloudflare D1 中保存你的 IP（或
+              IPv6 <code>/64</code> 前缀）的单向 SHA-256 哈希 1 小时，用于按 IP
+              限制邮件频率，到期后自动清除。
             </p>
           </>
         ),
@@ -361,7 +379,8 @@ export const privacyContent: LegalContent = {
             </p>
             <p>
               <strong>剪贴板监视器</strong>
-              启用后，仅在你的设备上读取剪贴板以识别下载链接；内容绝不发送到任何地方，且可在设置中关闭。若系统没有可用的密钥库，密钥会退回到本地配置文件——原因请见云同步一节。
+              启用后，仅在你的设备上读取剪贴板以识别下载链接；内容绝不发送到任何地方，且可在设置中关闭。若系统没有可用的密钥库，密钥会退回到你设备上的本地配置文件；当前版本的
+              Risuko 会在云同步前剥离这些机密。
             </p>
           </>
         ),
@@ -394,7 +413,7 @@ export const privacyContent: LegalContent = {
         icon: "cloud",
         title: "云同步",
         summary:
-          "默认关闭。你选择的设置类别会存储在我们的服务器上。部分类别可能包含机密信息——请仅在你接受这一点时才启用。",
+          "默认关闭。你选择的设置类别会存储在我们的服务器上，上传前会自动剥离机密信息。",
         body: (
           <>
             <p>
@@ -405,9 +424,12 @@ export const privacyContent: LegalContent = {
               D1）并与你的账户关联。我们仅存储这些设置及其时间戳。
             </p>
             <p>
-              请注意，<strong>部分类别可能包含敏感值</strong>——代理设置和 Cookie
-              头、FTP/SFTP 密码、SSH 私钥以及 RPC
-              密钥。当此类机密保存在你的操作系统密钥库中时，它不会被同步；若它以明文形式内联存储（例如在没有密钥库的系统上）而你又启用了该类别，则它会作为设置数据的一部分被传输并存储到我们的服务器上。请仅启用你愿意同步的类别。你可随时禁用同步或删除已同步的数据。
+              当前版本的 Risuko <strong>会在上传前于客户端剥离机密信息</strong>
+              ——包括 <code>rpc-secret</code>、<code>pbh-rpc-secret</code>
+              、FTP/SFTP 密码、SSH 私钥、<code>cookie</code> 与{" "}
+              <code>header</code> 设置、代理凭据以及私有 Tracker——后端也会对 v2
+              客户端拒绝包含这些机密的上传。较旧版本的 Risuko
+              在启用相应类别时可能同步过内联机密。你可随时禁用同步或删除已同步的数据。
             </p>
           </>
         ),
@@ -424,7 +446,10 @@ export const privacyContent: LegalContent = {
               Risuko 的文件分享是<strong>点对点</strong>的（基于
               iroh）：文件在设备之间直接传输，
               <strong>绝不上传到我们这里</strong>
-              。为连接两台设备，我们的服务器会短暂存储一条会合记录——配对码、连接凭据（ticket）和基本文件元数据（名称和大小）。这些记录约一小时后过期，且仅可使用一次。
+              。为连接两台设备，我们的服务器会短暂存储一条会合记录——配对码、连接凭据（ticket）和基本文件元数据（名称和大小）。这些记录约
+              1 小时后过期；被其他账户首次解析后，会继续保留 2
+              分钟以便重连重试，随后失效（同一账户的查询在约 1
+              小时有效期内持续有效）。
             </p>
             <p>
               连接凭据包含发送方的网络地址，因此持有配对码（以及我们的会合记录）的人可以看到它。当无法建立直连时，加密传输会退回经由{" "}
@@ -447,8 +472,10 @@ export const privacyContent: LegalContent = {
             数据库（Chrome、Firefox、Edge、Brave、Safari
             等）读取。解密时可能会提示你的操作系统密钥库或要求提权。导入的
             Cookie
-            存储在本地，仅用于你的下载——它们不会发送到我们的服务器（不过上文所述的通用
-            Cookie 字段是可同步的类别之一）。
+            存储在本地，仅用于你的下载——绝不会发送到我们的服务器。当前版本的
+            Risuko 也会在云同步上传前于客户端剥离通用的 <code>cookie</code> 与{" "}
+            <code>header</code> 设置（且后端会对 v2
+            客户端拒绝此类数据），不过较旧版本在启用时可能同步过内联值。
           </p>
         ),
       },
@@ -489,11 +516,14 @@ export const privacyContent: LegalContent = {
         body: (
           <p>
             我们的账户、同步和分享后端运行在 <strong>Cloudflare</strong>
-            （Workers、D1 数据库以及用于发送登录验证码的邮件服务）上。
+            （Workers、D1 数据库以及用于发送登录验证码的邮件服务）上，
+            <strong>Cloudflare R2</strong>（<code>dl.risuko.app</code>
+            ）提供版本下载、镜像以及 Linux 软件包仓库。
             <strong>GitHub</strong> 提供可选的 OAuth
-            登录并托管版本下载。更新检查使用 <strong>Vercel</strong>
+            登录并同时托管版本下载。更新检查使用 <strong>Vercel</strong>
             （其同时提供网站及其分析），点对点中继使用 <strong>n0</strong>
-            ，Tracker 列表来自公共
+            ，在浏览器中打开分享落地页时会从 <strong>Google Fonts</strong>{" "}
+            加载字体，Tracker 列表来自公共
             CDN。下载、你配置的云上传目标以及媒体站点都涉及你所指向的第三方。各方均按其各自的隐私规范运作。
           </p>
         ),
@@ -503,10 +533,11 @@ export const privacyContent: LegalContent = {
         icon: "clock",
         title: "数据保留",
         summary:
-          "登录验证码和分享会合记录会在数分钟至一小时内过期；你的账户和已同步的设置会保留到你删除为止。",
+          "登录验证码、哈希化的登录限流记录和分享会合记录会在数分钟至一小时内过期；你的账户和已同步的设置会保留到你删除为止。",
         body: (
           <p>
-            一次性登录验证码和文件分享会合记录都是短期的，会自动清除。登录会话会自行过期。你的账户记录和任何已同步的设置会一直保留，直到你删除它们或注销账户。
+            一次性登录验证码、按 IP 哈希记录的魔法链接限流条目（1
+            小时）以及文件分享会合记录都是短期的，会自动清除。登录会话会自行过期。你的账户记录和任何已同步的设置会一直保留，直到你删除它们或注销账户。
           </p>
         ),
       },
@@ -515,12 +546,16 @@ export const privacyContent: LegalContent = {
         icon: "file-check",
         title: "你的控制权",
         summary:
-          "每项联网功能都是可选且可逆的。将机密保存在密钥库中即可使其不被同步。",
+          "每项联网功能都是可选且可逆的。当前版本会自动从云同步中剥离机密信息。",
         body: (
           <p>
             云同步、文件分享、浏览器 Cookie 导入、更新检查、Tracker 同步和 DNS
-            over HTTPS
-            均为可选，且可在设置中关闭。将凭据保存在操作系统密钥库中可使其完全不进入云同步。你可通过删除
+            over HTTPS 均为可选，且可在设置中关闭。当前版本的 Risuko
+            会在上传前于客户端自动剥离机密信息（<code>rpc-secret</code>、
+            <code>pbh-rpc-secret</code>、FTP/SFTP 密码、SSH 密钥、
+            <code>cookie</code>、<code>header</code>、代理凭据与私有
+            Tracker），后端也会对 v2
+            客户端拒绝此类数据；若较旧版本曾同步过内联机密，你可以覆盖或删除已同步的数据。你可通过删除
             Risuko
             的配置目录或卸载来清除本地数据，并通过注销或联系我们删除服务器端记录来移除你已同步的数据或账户。
           </p>
@@ -588,8 +623,11 @@ export const privacyContent: LegalContent = {
             <p>
               我們儲存你的電子郵件地址，或你的 GitHub ID
               與使用者名稱，以及短期有效的登入驗證碼與工作階段權杖（工作階段有效期約
-              30 天）。我們絕不接收或儲存密碼。你的 IP
-              位址僅從請求標頭中暫時讀取以用於限流，不會寫入資料庫。
+              30 天）。我們絕不接收或儲存密碼。我們不儲存原始 IP
+              位址：一般限流僅從請求標頭中暫時讀取
+              IP；在請求魔術連結登入時，我們會在 Cloudflare D1 中儲存你的 IP（或
+              IPv6 <code>/64</code> 前綴）的單向 SHA-256 雜湊 1 小時，用於按 IP
+              限制電子郵件頻率，到期後自動清除。
             </p>
           </>
         ),
@@ -608,7 +646,8 @@ export const privacyContent: LegalContent = {
             </p>
             <p>
               <strong>剪貼簿監視器</strong>
-              啟用後，僅在你的裝置上讀取剪貼簿以識別下載連結；內容絕不傳送到任何地方，且可在設定中關閉。若系統沒有可用的金鑰庫，機密會退回到本地設定檔——原因請見雲端同步一節。
+              啟用後，僅在你的裝置上讀取剪貼簿以識別下載連結；內容絕不傳送到任何地方，且可在設定中關閉。若系統沒有可用的金鑰庫，機密會退回到你裝置上的本地設定檔；目前版本的
+              Risuko 會在雲端同步前移除這些機密。
             </p>
           </>
         ),
@@ -641,7 +680,7 @@ export const privacyContent: LegalContent = {
         icon: "cloud",
         title: "雲端同步",
         summary:
-          "預設關閉。你選擇的設定類別會儲存在我們的伺服器上。部分類別可能包含機密資訊——請僅在你接受這一點時才啟用。",
+          "預設關閉。你選擇的設定類別會儲存在我們的伺服器上，上傳前會自動移除機密資訊。",
         body: (
           <>
             <p>
@@ -652,9 +691,12 @@ export const privacyContent: LegalContent = {
               D1）並與你的帳戶關聯。我們僅儲存這些設定及其時間戳記。
             </p>
             <p>
-              請注意，<strong>部分類別可能包含敏感值</strong>——代理設定與 Cookie
-              標頭、FTP/SFTP 密碼、SSH 私鑰以及 RPC
-              金鑰。當此類機密保存在你的作業系統金鑰庫中時，它不會被同步；若它以明文形式內嵌儲存（例如在沒有金鑰庫的系統上）而你又啟用了該類別，則它會作為設定資料的一部分被傳輸並儲存到我們的伺服器上。請僅啟用你願意同步的類別。你可隨時停用同步或刪除已同步的資料。
+              目前版本的 Risuko <strong>會在上傳前於用戶端移除機密資訊</strong>
+              ——包括 <code>rpc-secret</code>、<code>pbh-rpc-secret</code>
+              、FTP/SFTP 密碼、SSH 私鑰、<code>cookie</code> 與{" "}
+              <code>header</code> 設定、代理憑證以及私有 Tracker——後端也會對 v2
+              用戶端拒絕包含這些機密的上傳。較舊版本的 Risuko
+              在啟用對應類別時可能同步過內嵌機密。你可隨時停用同步或刪除已同步的資料。
             </p>
           </>
         ),
@@ -671,7 +713,10 @@ export const privacyContent: LegalContent = {
               Risuko 的檔案分享是<strong>點對點</strong>的（基於
               iroh）：檔案在裝置之間直接傳輸，
               <strong>絕不上傳到我們這裡</strong>
-              。為連接兩台裝置，我們的伺服器會短暫儲存一筆會合記錄——配對碼、連線憑證（ticket）與基本檔案中繼資料（名稱與大小）。這些記錄約一小時後過期，且僅可使用一次。
+              。為連接兩台裝置，我們的伺服器會短暫儲存一筆會合記錄——配對碼、連線憑證（ticket）與基本檔案中繼資料（名稱與大小）。這些記錄約
+              1 小時後過期；被其他帳戶首次解析後，會繼續保留 2
+              分鐘以便重連重試，隨後失效（同一帳戶的查詢在約 1
+              小時有效期內持續有效）。
             </p>
             <p>
               連線憑證包含傳送方的網路位址，因此持有配對碼（以及我們的會合記錄）的人可以看到它。當無法建立直連時，加密傳輸會退回經由{" "}
@@ -694,8 +739,10 @@ export const privacyContent: LegalContent = {
             資料庫（Chrome、Firefox、Edge、Brave、Safari
             等）讀取。解密時可能會提示你的作業系統金鑰庫或要求提權。匯入的
             Cookie
-            儲存在本地，僅用於你的下載——它們不會傳送到我們的伺服器（不過上文所述的通用
-            Cookie 欄位是可同步的類別之一）。
+            儲存在本地，僅用於你的下載——絕不會傳送到我們的伺服器。目前版本的
+            Risuko 也會在雲端同步上傳前於用戶端移除通用的 <code>cookie</code> 與{" "}
+            <code>header</code> 設定（且後端會對 v2
+            用戶端拒絕此類資料），不過較舊版本在啟用時可能同步過內嵌值。
           </p>
         ),
       },
@@ -736,11 +783,14 @@ export const privacyContent: LegalContent = {
         body: (
           <p>
             我們的帳戶、同步與分享後端運行在 <strong>Cloudflare</strong>
-            （Workers、D1 資料庫以及用於傳送登入驗證碼的郵件服務）上。
+            （Workers、D1 資料庫以及用於傳送登入驗證碼的郵件服務）上，
+            <strong>Cloudflare R2</strong>（<code>dl.risuko.app</code>
+            ）提供版本下載、鏡像以及 Linux 套件庫。
             <strong>GitHub</strong> 提供選用的 OAuth
-            登入並託管版本下載。更新檢查使用 <strong>Vercel</strong>
+            登入並同時託管版本下載。更新檢查使用 <strong>Vercel</strong>
             （其同時提供網站及其分析），點對點中繼使用 <strong>n0</strong>
-            ，Tracker 清單來自公共
+            ，在瀏覽器中開啟分享頁面時會從 <strong>Google Fonts</strong>{" "}
+            載入字型，Tracker 清單來自公共
             CDN。下載、你設定的雲端上傳目標以及媒體網站都涉及你所指向的第三方。各方均按其各自的隱私規範運作。
           </p>
         ),
@@ -750,10 +800,11 @@ export const privacyContent: LegalContent = {
         icon: "clock",
         title: "資料保留",
         summary:
-          "登入驗證碼與分享會合記錄會在數分鐘至一小時內過期；你的帳戶與已同步的設定會保留到你刪除為止。",
+          "登入驗證碼、雜湊化的登入限流記錄與分享會合記錄會在數分鐘至一小時內過期；你的帳戶與已同步的設定會保留到你刪除為止。",
         body: (
           <p>
-            一次性登入驗證碼與檔案分享會合記錄都是短期的，會自動清除。登入工作階段會自行過期。你的帳戶記錄與任何已同步的設定會一直保留，直到你刪除它們或關閉帳戶。
+            一次性登入驗證碼、按 IP 雜湊記錄的魔術連結限流項目（1
+            小時）以及檔案分享會合記錄都是短期的，會自動清除。登入工作階段會自行過期。你的帳戶記錄與任何已同步的設定會一直保留，直到你刪除它們或關閉帳戶。
           </p>
         ),
       },
@@ -762,12 +813,16 @@ export const privacyContent: LegalContent = {
         icon: "file-check",
         title: "你的控制權",
         summary:
-          "每項連網功能都是選用且可逆的。將機密保存在金鑰庫中即可使其不被同步。",
+          "每項連網功能都是選用且可逆的。目前版本會自動從雲端同步中移除機密資訊。",
         body: (
           <p>
             雲端同步、檔案分享、瀏覽器 Cookie 匯入、更新檢查、Tracker 同步與 DNS
-            over HTTPS
-            均為選用，且可在設定中關閉。將憑證保存在作業系統金鑰庫中可使其完全不進入雲端同步。你可透過刪除
+            over HTTPS 均為選用，且可在設定中關閉。目前版本的 Risuko
+            會在上傳前於用戶端自動移除機密資訊（<code>rpc-secret</code>、
+            <code>pbh-rpc-secret</code>、FTP/SFTP 密碼、SSH 金鑰、
+            <code>cookie</code>、<code>header</code>、代理憑證與私有
+            Tracker），後端也會對 v2
+            用戶端拒絕此類資料；若較舊版本曾同步過內嵌機密，你可以覆寫或刪除已同步的資料。你可透過刪除
             Risuko
             的設定目錄或解除安裝來清除本地資料，並透過登出或聯絡我們刪除伺服器端記錄來移除你已同步的資料或帳戶。
           </p>

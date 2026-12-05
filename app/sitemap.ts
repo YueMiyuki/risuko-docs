@@ -2,13 +2,14 @@ import type { MetadataRoute } from "next";
 import { siteUrl } from "@/lib/shared";
 import { source } from "@/lib/source";
 
-const LEGAL_UPDATED = new Date("2026-07-04");
+const PRIVACY_UPDATED = new Date("2026-11-28");
+const TERMS_UPDATED = new Date("2026-07-04");
 
 const pages: { path: string; lastModified?: Date }[] = [
   { path: "/" },
   { path: "/download" },
-  { path: "/legal/privacy", lastModified: LEGAL_UPDATED },
-  { path: "/legal/terms", lastModified: LEGAL_UPDATED },
+  { path: "/legal/privacy", lastModified: PRIVACY_UPDATED },
+  { path: "/legal/terms", lastModified: TERMS_UPDATED },
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {
