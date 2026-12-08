@@ -156,6 +156,26 @@ const CATALOG: {
         suffix: "risuko-cli-linux-arm64.tar.gz",
       },
       { label: "Windows x64", kind: "zip", suffix: "risuko-cli-win32-x64.zip" },
+      {
+        label: "Android arm64-v8a",
+        kind: "tar.gz",
+        suffix: "risuko-cli-android-arm64.tar.gz",
+      },
+      {
+        label: "Android armeabi-v7a",
+        kind: "tar.gz",
+        suffix: "risuko-cli-android-arm.tar.gz",
+      },
+      {
+        label: "Android x86_64",
+        kind: "tar.gz",
+        suffix: "risuko-cli-android-x64.tar.gz",
+      },
+      {
+        label: "Android x86",
+        kind: "tar.gz",
+        suffix: "risuko-cli-android-x86.tar.gz",
+      },
     ],
   },
 ];
