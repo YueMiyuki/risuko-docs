@@ -51,8 +51,8 @@ The project is organized as a Cargo workspace under `crates/` with thirteen crat
 | `risuko-share` | Library | Peer-to-peer encrypted file sharing built on iroh |
 | `risuko-core` | Library | Shared non-UI application core used by desktop and Android: engine lifecycle, config, i18n, keychain vault, log inspection, health checks, cloud sync, P2P share orchestration, parsers, runtime policies, and engine trait implementations |
 | `risuko-desktop` | Library | Native GPU-rendered GPUI (`gpui-kit`) desktop application and OS shell (tray, speedometer, clipboard watcher, protocol handlers, single instance, signed updater) |
-| `risuko-mobile` | cdylib | Android JNI bridge exposing `risuko-core` to the Kotlin / Jetpack Compose Material 3 app |
-| `risuko-cli` | Binary and library | Standalone CLI tool built with `risuko-engine`'s default features (including `bundled-roots`, `sftp`, `usenet`, `ws-rpc`, and upload sinks); the library half holds the `download`, `status`, `pause`, `resume`, `remove` and `serve` code that the app binary's own command line reuses |
+| `risuko-mobile` | Library and cdylib | Android JNI bridge exposing `risuko-core` to the Kotlin / Jetpack Compose Material 3 app |
+| `risuko-cli` | Binary and library | Standalone CLI tool built with `risuko-engine`'s default features (including `bundled-roots`, `sftp`, `usenet`, `ws-rpc`, `legacy-p2p`, and upload sinks); the library half holds the `download`, `status`, `pause`, `resume`, `remove` and `serve` code that the app binary's own command line reuses |
 | `risuko-napi` | cdylib | Native Node.js bindings |
 | `risuko` (root) | Binary | Unified desktop entry point (`crates/src/main.rs`) that dispatches CLI subcommands or launches `risuko_desktop::run` |
 

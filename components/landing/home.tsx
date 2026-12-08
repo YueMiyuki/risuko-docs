@@ -371,7 +371,7 @@ function Sections() {
         no="03"
         title="Your queue, one click from the tray"
         parts={["flyout"]}
-        lede="A compact flyout lives in your menu bar. Glance at speeds, pause or resume, filter tasks, and add a new download without ever opening the full window."
+        lede="A compact flyout lives in your menu bar or system tray. Glance at speeds, pause or resume, filter tasks, and add a new download without ever opening the full window."
       >
         <div className="plate plate-soft flyout-plate">
           <Image
@@ -467,13 +467,13 @@ function Sections() {
         no="06"
         title="Drop-in Aria2-compatible RPC"
         parts={["rpc"]}
-        lede="Risuko exposes an Aria2Next-compatible JSON-RPC listener. Point AriaNg, PeerBanHelper, or any Aria2 client you already use straight at Risuko. Copy the RPC URL and you are connected."
+        lede="Risuko exposes an aria2-compatible JSON-RPC listener, plus an optional Aria2Next listener for PeerBanHelper. Point AriaNg, PeerBanHelper, or any aria2 client you already use straight at Risuko. Copy the RPC URL and you are connected."
       >
         <Ticks
           items={[
-            "Configurable listen address, port and secret token",
-            "Works with existing Aria2 front-ends and tooling",
-            "One-click “Copy RPC URL” and secret manual",
+            "Configurable listen port and secret token, plus config-file bind host",
+            "Works with existing aria2 front-ends and PeerBanHelper",
+            "One-click “Copy RPC URL” and random secret generator",
           ]}
         />
         <AppWindow
@@ -492,18 +492,18 @@ function Sections() {
         no="07"
         title="See exactly what you have downloaded"
         parts={["stats"]}
-        lede="Break down volume by protocol and month, scrub speed history in adjustable time buckets, and pick any date range. Every byte HTTP, BitTorrent, and Usenet moved is accounted for."
+        lede="Break down volume by protocol and month, inspect speed history over time, and switch between five preset ranges. Every byte HTTP, BitTorrent, and Usenet moved is accounted for."
       >
         <Ticks
           items={[
             "Per-protocol and per-month totals",
-            "Speed history with adjustable buckets",
-            "Custom date ranges: 1d, 7d, 30d, 6mo, 1yr",
+            "Speed history chart across every active protocol",
+            "Preset ranges: 1d, 7d, 30d, 6mo, 1yr",
           ]}
         />
         <AppWindow
           {...SHOTS.stats}
-          alt="Risuko’s Stats page: data received per month by protocol (HTTP, BitTorrent, Usenet), a date range picker and a speed history chart"
+          alt="Risuko’s Stats page: data received per month by protocol (HTTP, BitTorrent, Usenet), a time range selector and a speed history chart"
           sizes={COLUMN}
           className="shot"
         />
@@ -564,7 +564,7 @@ function Sections() {
         title="Install Risuko your way"
         reference="Fig. 1 — assembled"
         reassemble
-        lede="Homebrew, npm, or a direct download for macOS, Windows, Linux, and Android. Every release is published to GitHub with checksums and signatures."
+        lede="Homebrew, npm, APT/DNF, Flatpak, or a direct download for macOS, Windows, Linux, and Android. Every release is published to GitHub with checksums and signatures."
       >
         <div className="installs">
           {INSTALLS.map((group) => (
@@ -615,7 +615,7 @@ function Finale() {
             <ArrowRight aria-hidden />
           </Link>
           <Link
-            href="/docs/getting-started/installation"
+            href="/docs/getting-started/quick-start"
             className="btn btn-line"
           >
             Quick start

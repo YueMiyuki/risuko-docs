@@ -3,7 +3,7 @@ title: BitTorrent Downloads
 description: "Download magnets and .torrent files, or create your own, with Risuko: v1/v2 hybrid torrents, WebSeeds, file selection, seeding limits, encryption and PeerBanHelper."
 ---
 
-Risuko includes a full BitTorrent client powered by [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/master/crates/risuko-bt), an in-tree BitTorrent engine that supports both BEP-3 (v1) and BEP-52 (v2) torrents, including hybrid torrents that carry both info-hashes. Public torrents can also use BEP-19 WebSeed mirrors to fill missing pieces over HTTP(S). Peer discovery uses dual-stack DHT (BEP-5/32), trackers (HTTP and UDP), LSD (BEP-14), and PEX (BEP-11), with µTP (BEP-29) fallback and BEP-55 hole punching for NATed peers. The router's ports are opened through UPnP, NAT-PMP, or PCP (see [Port Forwarding](#port-forwarding)), and Risuko can [create torrents](#creating-torrents) of its own. DHT, LSD, and router port forwarding start lazily on the first torrent or magnet task so idle sessions use virtually zero background CPU.
+Risuko includes a full BitTorrent client powered by [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/main/crates/risuko-bt), an in-tree BitTorrent engine that supports both BEP-3 (v1) and BEP-52 (v2) torrents, including hybrid torrents that carry both info-hashes. Public torrents can also use BEP-19 WebSeed mirrors to fill missing pieces over HTTP(S). Peer discovery uses dual-stack DHT (BEP-5/32), trackers (HTTP and UDP), LSD (BEP-14), and PEX (BEP-11), with µTP (BEP-29) fallback and BEP-55 hole punching for NATed peers. The router's ports are opened through UPnP, NAT-PMP, or PCP (see [Port Forwarding](#port-forwarding)), and Risuko can [create torrents](#creating-torrents) of its own. DHT, LSD, and router port forwarding start lazily on the first torrent or magnet task so idle sessions use virtually zero background CPU.
 
 For v2 and hybrid torrents the task exposes an additional `infoHashV2` (SHA-256) field alongside `infoHash`, plus `metaVersion` (`v1`, `v2`, or `hybrid`).
 
@@ -24,7 +24,7 @@ For v2 and hybrid torrents the task exposes an additional `infoHashV2` (SHA-256)
 | 14 | Local Service Discovery | Announces every info-hash the torrent is known by |
 | 15 | UDP trackers | IPv4 and IPv6 |
 | 19 | WebSeeds | See [WebSeeds](#webseeds) |
-| 20 | Peer ID | `-RS` + one character each for major, minor, and patch version + `0-`, e.g. `-RS0700-`. Peer IDs in the Azureus or Shadow style are decoded into a client name for [peer lists](#peer-information) |
+| 20 | Peer ID | `-RS` + one character each for major, minor, and patch version + `0-`, e.g. `-RS2000-`. Peer IDs in the Azureus or Shadow style are decoded into a client name for [peer lists](#peer-information) |
 | 21 | Partial seeds | A peer's `upload_only` marks it as a seed in PEX; Risuko advertises `upload_only` once complete |
 | 23 | Compact peer lists | |
 | 24 | External IP | Peers (`yourip`), HTTP trackers (`external ip`), DHT replies, and the router vote on this machine's public address. It is used once three different networks agree or the router reports it; votes that arrive through a P2P proxy are ignored |
@@ -134,8 +134,9 @@ failed mirror is skipped so another mirror or the peer swarm can continue the
 download. Mirrors back off on transient errors and are only disabled (or just
 the affected file) on permanent ones.
 
-For a multi-file torrent, each WebSeed URL is a base URL and must end with a
-slash. Risuko appends the torrent name and each file's relative path:
+For a multi-file torrent, each WebSeed URL is treated as a base URL; Risuko
+appends the torrent name and each file's relative path (adding a `/` separator
+if the base URL does not already end with one):
 
 ```text
 https://cdn.example.com/ubuntu/ -> https://cdn.example.com/ubuntu/ubuntu-24.04/readme.txt
@@ -297,23 +298,27 @@ warning and suggests `--format v2`. Ctrl+C cancels hashing.
 
 ### Seeding in Place
 
-**Start seeding** (`--seed` on the command line) adds the new torrent to the
-engine with its save folder set to the folder that contains the data, so peers
-are served from the original files and nothing is copied or downloaded. The
-task keeps seeding until you stop it, ignores task-routing rules, runs no
-completion script, and sends no completion events, because nothing was
+**Start seeding** in the desktop app (`--seed` on the command line) adds the
+new torrent to the engine with its save folder set to the folder that contains
+the data, so peers are served from the original files and nothing is copied or
 downloaded.
 
-In the desktop app the files are not hashed a second time: Risuko compares
-their sizes and modification times with what it recorded while hashing, and
-falls back to a normal check if any file changed. If seeding cannot start, the
-`.torrent` file is still saved and the dialog says why.
+In the desktop app, Risuko seeds directly in process: the task keeps seeding
+until you stop it, ignores task-routing rules, runs no completion script, and
+sends no completion events (because nothing was downloaded). The files are not
+hashed a second time: Risuko compares their sizes and modification times with
+what it recorded while hashing, and falls back to a normal check if any file
+changed. If seeding cannot start, the `.torrent` file is still saved and the
+dialog says why.
 
-With `--seed`, the command uses the engine already running on `--rpc-port`, or
-starts a temporary headless engine that runs until you press Ctrl+C. A running
-engine only accepts a save folder inside its download folders unless **Let RPC
-clients use any local path** is on, and the files are hashed when the torrent is
-added.
+With `--seed` on the command line, the CLI submits the torrent over JSON-RPC to
+the engine running on `--rpc-port` (or starts a temporary headless engine that
+runs until you press Ctrl+C). Because the RPC layer strips internal
+seed-in-place and completion-script override keys, CLI `--seed` hashes the
+files on add and does not suppress task-routing tag evaluation, completion
+events, or completion scripts. A running engine also requires the save folder
+to be inside its download folders unless **Let RPC clients use any local path**
+(`rpc-allow-any-dir`) is on.
 
 ## Events
 
@@ -333,8 +338,8 @@ await onEvent((event, gid) => {
 });
 ```
 
-A torrent [seeded in place](#seeding-in-place) never downloaded anything and
-sends neither event.
+A torrent [seeded in place](#seeding-in-place) from the desktop app never
+downloaded anything and sends neither event.
 
 ## Peer Information
 
@@ -357,9 +362,10 @@ convention.
 Outbound peers are dialled over TCP first, falling back to µTP on the same
 UDP port as the listener when the TCP dial or handshake fails. Peers reached
 through a BEP-55 hole-punch rendezvous are dialled over µTP first. Inbound
-TCP and µTP connections are both accepted. With **Listen on IPv6**
-(`bt-listen-v6`, off by default, applied after an engine restart) Risuko also
-listens for IPv6 peers over both TCP and µTP.
+TCP and µTP connections are both accepted. With `bt-listen-v6` enabled (off by
+default; set in `system.json` or via `risuko config set bt-listen-v6 true`,
+applied after an engine restart), Risuko also listens for IPv6 peers over both
+TCP and µTP.
 
 The µTP transport implements LEDBAT congestion control, selective ACKs,
 fast retransmit, Nagle-style coalescing of small writes, and path-MTU
@@ -380,20 +386,18 @@ extension handshake sets `e=1` to tell peers this client prefers encryption.
 
 ## Port Forwarding
 
-With **UPnP / NAT-PMP Port Forwarding** on (`bt-enable-upnp`, default on; in
-**Preferences -> Advanced**, applied after an engine restart), Risuko asks the
-router to forward the BitTorrent listen port over TCP and the µTP and DHT ports
-over UDP. UPnP IGD, NAT-PMP, and PCP run side by side; NAT-PMP and PCP talk to
-the IPv4 default gateway. Mappings are renewed before they expire and removed
-when the engine stops. **Port Mapping Lease (seconds)** (`bt-upnp-lease`,
-default `300`, `0` for the default) sets the lease that is asked for. While
-eD2K uploads are running, the same setting also forwards the eD2K TCP port and
-the Kad UDP port.
+With `bt-enable-upnp` on (default `true`; configured in `system.json` or via
+`risuko config set`, applied after an engine restart), Risuko asks the router
+to forward the BitTorrent listen port over TCP and the µTP and DHT ports over
+UDP. UPnP IGD, NAT-PMP, and PCP run side by side; NAT-PMP and PCP talk to the
+IPv4 default gateway. Mappings are renewed before they expire and removed when
+the engine stops. `bt-upnp-lease` (default `300` seconds, `0` for the default)
+sets the lease that is asked for. While eD2K uploads are running, the same
+setting also forwards the eD2K TCP port and the Kad UDP port.
 
 The public address the router reports also feeds the external IP vote (BEP-24).
 Port forwarding stays on the local network and is not sent through the P2P
-proxy. The [Health panel](/docs/guides/health-checks) shows UPnP and
-NAT-PMP/PCP mappings in one check.
+proxy.
 
 ## Trackers
 
@@ -437,11 +441,11 @@ peers and HTTP tracker announces. See the [Proxy Support guide](/docs/guides/pro
 `max-overall-download-limit` is one budget shared with every other protocol,
 and `max-overall-upload-limit` caps BitTorrent and eD2K uploads. The per-task
 `max-download-limit` and `max-upload-limit` apply to a single torrent.
-`bt-upload-rate-limit` is a separate upload cap (**Preferences -> Basic ->
-BitTorrent -> BitTorrent upload limit**, `0` for no separate cap) on the same
-uploads; the smaller non-zero of it and `max-overall-upload-limit` applies. All
-of these, and size suffixes such as `512K`, take effect on running torrents
-through `changeGlobalOption` and `changeOption` without a restart.
+`bt-upload-rate-limit` is a separate upload cap (configured in `system.json`,
+via CLI, or via RPC; `0` for no separate cap) on the same uploads; the smaller
+non-zero of it and `max-overall-upload-limit` applies. All of these, and size
+suffixes such as `512K`, take effect on running torrents through
+`changeGlobalOption` and `changeOption` without a restart.
 
 A peer whose data fails a piece hash check gets a strike only when Risuko is
 certain it was to blame: it was the only contributor to the failed piece, or
@@ -457,10 +461,10 @@ four bitfields. With the Fast Extension, a second `Bitfield`, `HaveAll`, or
 On shutdown every torrent is stopped in parallel (10 s overall bound), so
 trackers receive `stopped`. All torrents share a budget of live peer
 connections plus pending dials (`bt-max-connections`, default 400, range
-20-5000; **Max Peer Connections** in the **Tracker Servers** section of
-**Preferences -> Advanced**). It applies live without an engine restart, is
-capped at half the open-file limit on Linux, macOS, and Android, and lowering
-it never drops open connections, it only holds back new ones. A small reserve
+20-5000; configured in `system.json`, via CLI, or via RPC). It applies live
+without an engine restart, is capped at half the open-file limit on Linux,
+macOS, and Android, and lowering it never drops open connections, it only holds
+back new ones. A small reserve
 is kept for magnet metadata fetches, which wait for a slot instead of failing.
 Running out of file descriptors slows dialling instead of counting as a peer
 failure.

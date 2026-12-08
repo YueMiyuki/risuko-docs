@@ -8,7 +8,7 @@ export const docsContentRoute = "/llms.mdx/docs";
 export const gitConfig = {
   user: "YueMiyuki",
   repo: "Risuko",
-  branch: "master",
+  branch: "main",
 };
 
 export const docsSourceConfig = {

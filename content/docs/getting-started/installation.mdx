@@ -45,7 +45,7 @@ The `risuko` command installed from npm is a small Node.js launcher around the n
 
 ### Standalone Binaries
 
-Pre-built binaries are also available on the [download page](/download) and [GitHub Releases](https://github.com/YueMiyuki/risuko/releases). Download the archive for your platform and add it to your `PATH`:
+Pre-built binaries are also available on the [download page](/download) and [GitHub Releases](https://github.com/YueMiyuki/Risuko/releases). Download the archive for your platform and add it to your `PATH`:
 
 - `risuko-cli-darwin-arm64.tar.gz`, `risuko-cli-darwin-x64.tar.gz`
 - `risuko-cli-linux-x64.tar.gz`, `risuko-cli-linux-arm64.tar.gz`
@@ -76,13 +76,13 @@ This provides native Node.js bindings with full TypeScript definitions.
 
 ### Requirements
 
-- Node.js 22 or later (the platform packages declare it as their `engines` constraint)
+- Node.js 22 or later (declared in `engines` on `@risuko/risuko-js` and its platform packages)
 - One of the supported platforms listed above
 
 ## Desktop App
 
 Download the latest release from the [download page](/download), which serves
-every build from a Cloudflare mirror, or from [GitHub Releases](https://github.com/YueMiyuki/risuko/releases):
+every build from a Cloudflare mirror, or from [GitHub Releases](https://github.com/YueMiyuki/Risuko/releases):
 
 - **macOS**: `.dmg` (Intel and Apple Silicon), macOS 10.15 or later; see [macOS: first launch](#macos-first-launch)
 - **macOS (Homebrew)**: `brew install --cask yuemiyuki/risuko/risuko-app`
@@ -97,7 +97,7 @@ desktop app queries `https://risuko.app/api/update/<target>/<arch>/<current_vers
 update version details in the **About** modal. Automatic background checking,
 in-app downloading, and installer relaunch are not yet implemented in the GPUI
 app — download newer builds from the [download page](/download) or
-[GitHub Releases](https://github.com/YueMiyuki/risuko/releases).
+[GitHub Releases](https://github.com/YueMiyuki/Risuko/releases).
 
 ### Checking a download
 
@@ -135,7 +135,7 @@ sudo dnf install risuko        # desktop app
 sudo dnf install risuko-cli    # CLI, runs as risuko-cli
 ```
 
-These installs update through `apt` or `dnf`. The in-app updater is turned off for every `.deb` and `.rpm` install. Older versions stay in the repositories, so you can roll back with `sudo apt install risuko=<version>` or `sudo dnf downgrade risuko`.
+These installs update through `apt` or `dnf`. In-app update checks are disabled for `.deb` and `.rpm` installs (the app and tray menus hide **Check for Updates**, and the updater returns no update). Older versions stay in the repositories, so you can roll back with `sudo apt install risuko=<version>` or `sudo dnf downgrade risuko`.
 
 ### Linux: Flatpak
 
@@ -146,7 +146,7 @@ flatpak install flathub app.risuko.Risuko
 flatpak run app.risuko.Risuko
 ```
 
-Updates come through Flatpak, so the in-app updater is turned off here too.
+Updates come through Flatpak, so in-app update checks are disabled here too.
 
 ## Use App launcher
 
@@ -167,8 +167,8 @@ If you need to build Risuko yourself:
 
 ```bash
 # Clone the repository
-git clone https://github.com/YueMiyuki/risuko.git
-cd risuko
+git clone https://github.com/YueMiyuki/Risuko.git
+cd Risuko
 
 # Install workspace tooling
 pnpm install
@@ -178,13 +178,16 @@ cd crates
 cargo build --release -p risuko-cli
 cd ..
 
-# Build and bundle the native GPUI desktop app
+# Build the native GPUI desktop app (release-fast profile; pass --dmg on macOS for a DMG)
 pnpm build
+
+# Full LTO release bundle (fat LTO, 1 codegen unit)
+pnpm build:release
 ```
 
 ### Build Requirements
 
-- Rust 1.95+ (nightly toolchain)
+- Rust 1.95+ (the nightly toolchain is optional; `scripts/cargo-env.mjs` uses it automatically for `-Z build-std` on full `--release` builds when installed)
 - Node.js 22.18+
 - pnpm 12 (`pnpm@12.21.0`)
-- Native platform toolchain: Xcode Command Line Tools on macOS, MSVC on Windows, or Linux GPUI development packages (`libdbus-1-dev libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev pkg-config`)
+- Native platform toolchain: Xcode Command Line Tools on macOS, MSVC on Windows, or Linux GPUI development packages (`libdbus-1-dev libfontconfig1-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev pkg-config`; bundling AppImages also requires `libfuse2 desktop-file-utils xdg-utils file`)

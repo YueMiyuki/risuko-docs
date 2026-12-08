@@ -17,10 +17,11 @@ it raises [error code 315](/docs/reference/error-codes) and shows the
 
 The modal shows the blocked host and URL with three actions:
 
-1. **Open in Browser** — opens the blocked URL in your browser so you can solve
+1. **Open in browser** — opens the blocked URL in your browser so you can solve
    the challenge
-2. **Retry** — re-queues the download using stored host cookies (after importing
-   fresh cookies from **Preferences → Advanced → Cookies** if needed)
+2. **I've solved it, retry** — re-queues the download using stored host cookies
+   (after importing fresh cookies from **Preferences → Advanced → Cookies** if
+   needed)
 3. **Cancel** — dismisses the dialog without retrying
 
 Cookies are stored per-host in `browser_cookies.json` inside the app config
@@ -28,9 +29,12 @@ directory and are automatically applied to future downloads from the same host
 (including subdomains). Cookies or a User-Agent set on the task itself always
 win; the store only fills in what is absent.
 
-The engine applies stored cookies to HTTP, HLS (M3U8) and media tasks, using the
-host of the task's first link. Requests to any other host, such as a mirror,
-never get them, and cookies marked Secure are not sent over plain `http://`.
+The engine applies stored cookies to HTTP, HLS (M3U8), Metalink, and media
+tasks. For multi-mirror HTTP downloads, cookies are looked up per mirror host
+so each mirror only ever receives cookies saved for its own host (never
+leaking one host's cookies to another), while a stored User-Agent comes from
+the first link's host. Cookies marked `Secure` are never sent over plain
+`http://`.
 
 ## Supported Browsers
 
@@ -45,7 +49,7 @@ never get them, and cookies marked Secure are not sent over plain `http://`.
 | Arc | ✓ | — | — |
 | Firefox | ✓ | ✓ | ✓ |
 | LibreWolf | ✓ | ✓ | ✓ |
-| Zen | ✓ | ✓ | ✓ |
+| Zen Browser | ✓ | ✓ | ✓ |
 | Safari | ✓ | — | — |
 
 Only browsers that are installed and have a readable profile are available for
@@ -67,13 +71,14 @@ cookies.
 ## Retrying a Blocked Download
 
 The Cloudflare modal opens automatically whenever a task fails with error code
-315, offering **Cancel**, **Open in Browser**, and **Retry**. If you cancel it,
-restarting the task re-opens the modal if another 315 error occurs.
+315, offering **Cancel**, **Open in browser**, and **I've solved it, retry**.
+If you cancel it, restarting the task re-opens the modal if another 315 error
+occurs.
 
-Clicking **Retry** calls `retry_with_cookies`, dropping the task's own `Cookie`
-option in favour of stored host cookies and restarting the task. Because
-`cf_clearance` is bound to the browser's User-Agent, make sure the imported
-entry matches the browser used to solve the challenge.
+Clicking **I've solved it, retry** calls `retry_with_cookies`, dropping the
+task's own `Cookie` option in favour of stored host cookies and restarting the
+task. Because `cf_clearance` is bound to the browser's User-Agent, make sure
+the imported entry matches the browser used to solve the challenge.
 
 ## Importing While Adding a Task
 
@@ -100,11 +105,12 @@ The desktop UI calls `RisukoCore`'s in-process cookie methods directly
 ## Cookie Files Over JSON-RPC
 
 A task added or changed over JSON-RPC cannot make the engine read a local cookie
-file. The `load-cookies` option (a Netscape `cookies.txt`) and the `cookies`
-option used by media tasks are refused with an error, unless the system option
-`rpc-allow-any-dir` (**Let RPC clients use any local path**) is on. It is off by
-default and cannot be changed over RPC. A literal cookie string in the `cookie`
-option is not affected, and neither are cookies saved from a browser.
+file or attach stored browser cookies when `rpc-allow-any-dir` (**Let RPC
+clients use any local path**) is off (the default). The `load-cookies` option (a
+Netscape `cookies.txt`) and the `cookies` option used by media tasks are refused
+with an error, and RPC-submitted tasks are stamped untrusted so saved entries in
+`browser_cookies.json` are withheld. `rpc-allow-any-dir` cannot be changed over
+RPC. A literal cookie string in the `cookie` option is not affected.
 
 ## Notes
 
@@ -115,9 +121,10 @@ option is not affected, and neither are cookies saved from a browser.
   Safe Storage key, which triggers an OS keychain prompt on first use.
 - On Windows, Chrome, Edge and Brave 127+ protect cookies with app-bound
   encryption that only the browser itself can undo, so Risuko cannot read them.
-  When none of a host's cookies are readable, the import fails with a message that
-  suggests Firefox or a `cookies.txt` file under **Preferences → Advanced →
-  Cookies**.
+  When none of a host's cookies are readable, the import fails with
+  `APP_BOUND_COOKIES_UNSUPPORTED`; use Firefox/LibreWolf/Zen instead, or pass a
+  Netscape `cookies.txt` via the `load-cookies` option (or paste a `Cookie`
+  header in **Add Task**).
 - The `cf_clearance` cookie has a short TTL (typically 30 minutes to a few
   hours). If a previously working download starts failing again with error 315,
   re-import cookies from the browser after visiting the site manually.

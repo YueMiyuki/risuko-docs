@@ -112,9 +112,9 @@ interface HealthReport {
 ## When to Run Slow Probes
 
 Slow probes are skipped by default so the panel stays snappy. Enabling slow
-probes (**Run Full Check** in the UI, or `slow_probes: true` in code) runs two
+probes (**Run all checks** in the UI, or `slow_probes: true` in code) runs two
 network probes, each issuing `GET https://www.cloudflare.com/cdn-cgi/trace`
-with a 5 s timeout:
+with a 4 s timeout:
 
 - **HTTP proxy reachability** (`http-proxy`): sent through `all-proxy` when an
   HTTP proxy is configured.

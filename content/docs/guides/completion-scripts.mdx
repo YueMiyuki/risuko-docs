@@ -17,8 +17,10 @@ trigger a transcoder, or update an external database.
 
 ## Configuration
 
-The relevant keys live in `user.json` (or **Preferences → Advanced → On-Completion Script**
-in the desktop app):
+The relevant keys live in `user.json`. In the desktop app, the enable toggle,
+command, and arguments fields are located under **Preferences → Advanced →
+Cookies** (`completion-script-timeout-ms` is edited in `user.json` or via
+`risuko config set`):
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -33,27 +35,28 @@ shell expansions, and pipes are not interpreted — a single argument can
 never contain whitespace. If you need shell features, wrap the pipeline in
 a dedicated shell script and point `completion-script-command` at it.
 
-The **Test Script** button in the same pane runs the command and arguments
-currently in the form directly once with sample values
-(`/tmp/risuko-test-file.bin`, an all-zero hash, status `complete`) so you can
-validate it without waiting for a real download.
+In `risuko-core`, `test_completion_script` runs a command and arguments pair
+once with sample values (`/tmp/risuko-test-file.bin`, an all-zero hash, status
+`complete`) without prompting for approval (the GPUI desktop Preferences pane
+does not currently render a Test Script button).
 
 ## Approval
 
 When a task finishes, a script runs only after you have approved that exact
 command, argument template, and executable binary. If the command and argument
 pair has not been approved yet (or the executable's contents changed on disk),
-Risuko opens an in-app confirmation modal listing the program and its arguments
-with **Yes** and **No** buttons. Declining skips the run, and Risuko does not
-ask again for that pair until the app restarts.
+Risuko skips running it for that completion and opens an in-app confirmation
+modal listing the program and its arguments with **Yes** and **No** buttons.
+Approving records the pair so subsequent task completions run it automatically;
+declining skips the run, and Risuko does not ask again for that pair until the
+app restarts.
 
 Approvals are stored per command and arguments pair together with the
 executable's SHA-256 hash in `completion-script-approvals.json` in the app
 config directory. Changing the command, the arguments, or the executable's
 contents on disk invalidates the approval and prompts again; changing the
 timeout or the enabled switch does not. A command longer than 400 characters or
-arguments longer than 600 are refused without a dialog. **Test Script** runs
-directly from Preferences without prompting for approval.
+arguments longer than 600 are refused without a dialog.
 
 ## Placeholders
 
@@ -70,13 +73,14 @@ Placeholders are substituted inside each argv token after splitting, so
 `{path}` is substituted last, so placeholder-looking text inside the file
 path is never re-expanded.
 
-The desktop app passes only the task id; Risuko reads the path, hash and
-overrides from the task itself and runs the script only when the task's state
-fits the run: `complete` for a finished task, or a torrent that has started
-seeding, and `error` for a failed one. For a multi-file torrent `{path}` is
-the torrent's folder. For an `error` run it is the partial file, which can
-still end in `.part`. Torrents you create and seed from the original files never
-run the script.
+In the desktop app, `risuko-core`'s `RuntimePolicies` subscribes directly to
+engine completion and error events, reads the path, hash, and any overrides
+from the task itself, and runs the script only when the task's state fits the
+run: `complete` for a finished task, or a torrent that has started seeding, and
+`error` for a failed one. For a multi-file torrent `{path}` is the torrent's
+folder. For an `error` run it is the partial file, which can still end in
+`.part`. Torrents created and seeded in place from the desktop app never run
+the script.
 
 ## Per-Task Overrides
 
@@ -102,11 +106,10 @@ the headless engine ignores them.) Notably:
 The run is fire-and-forget. The desktop app logs failures (non-zero exit, spawn
 failure, or timeout) at `warn` with the captured stderr (stdout is not logged
 and successful runs are silent); the headless engine logs success at `info`
-(and stdout at `debug`) and failures at `warn`. Both streams are captured and
-truncated to **8 KiB** with a `...[truncated]` marker. The **Test Script**
-button shows both captured streams in the UI, with the same 8 KiB truncation.
-Scripts that run past `completion-script-timeout-ms` are reported with
-`timed_out: true` and the process is killed.
+(and stdout at `debug`) and failures at `warn`. Both streams are captured and truncated to **8 KiB** with a `...[truncated]`
+marker (the same limit applies to `test_completion_script`). Scripts that run
+past `completion-script-timeout-ms` are reported with `timed_out: true` and the
+process is killed.
 
 ## Headless Engines
 

@@ -14,10 +14,10 @@ The HTTP handler supports multi-threaded range-based downloads:
 - Sends a `GET` request with `Range: bytes=0-0` to probe file size and range support
 - Divides the file into **pieces** (1 MiB for small files, scaling up to 16 MiB with the file size) when the server supports ranges and the file is at least twice `min-split-size`; a new download spawns `min(size ÷ min-split-size, split)` **worker tasks** (`split` is configurable, like aria2's `-s`/`-x`; a resumed download uses `split`) that pull pieces from a shared lock-free queue
 - Work-stealing is inherent: any idle worker claims the next free piece, so a slow connection never holds back the rest of the download
-- Resume granularity is per-piece (at most one piece lost on `SIGKILL`): each piece tracks an `AtomicU32` byte counter that the writer increments per flushed `Bytes`, and a sidecar JSON snapshot is persisted every 2 s
+- Resume granularity is per-piece (at most one piece lost on `SIGKILL`): each piece tracks an `AtomicU32` byte counter that the writer increments per flushed `Bytes`, and a sidecar JSON snapshot is persisted every 10 s
 - Downloads use HTTP `Range` headers; multi-connection downloads use one HTTP/1.1 connection per segment, so workers never collapse onto a single HTTP/2 connection
 - Each piece streams `bytes::Bytes` directly into a dedicated writer task that issues positioned writes (`pwrite` on Unix, `seek_write` on Windows) against a shared file handle, so workers never contend on a seek lock
-- Calls `fsync` once on completion before renaming the `.part` file into place
+- Calls `sync_data` on each 10 s checkpoint before writing the sidecar, and `sync_all` (`fsync`) on completion before renaming the `.part` file into place
 - Validates the `Content-Range` header on every 206 response and aborts on mismatch. Multi-piece requests carry `If-Match` with the strong `ETag` seen at the probe, or `If-Unmodified-Since` with `Last-Modified` when the server sends none; an `ETag` mismatch or a `412` discards the partial and the download retries from scratch
 - Falls back to a single-connection download when the file is below twice `min-split-size`, the server doesn't support ranges, or the probe response is content-encoded or chunked
 - Handles redirects, cookies, and custom headers. A resolved redirect target is reused for later pieces; credentials and user-supplied headers are dropped on cross-origin hops
@@ -78,12 +78,12 @@ A task with several `http(s)` URIs for one file downloads its pieces from all of
 
 **Module**: `engine/torrent.rs`
 
-Built on [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/master/crates/risuko-bt):
+Built on [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/main/crates/risuko-bt):
 
 - Magnet link resolution (session fast-path for already-managed torrents, then tracker + DHT). Accepts both `xt=urn:btih:` (v1) and `xt=urn:btmh:` (v2 multihash) URNs; hybrid magnets carry both. `x.pe` peers (addresses or host names) are dialled directly, `ws=` web seeds are kept for public torrents, and BEP-53 `so=` seeds the file selection
 - File selection via aria2-style `select-file` (1-based, padding files not counted), changeable on a running torrent; bytes of deselected files that share a piece with selected ones go to part files under `.risuko-parts/<info-hash>/`
 - `.torrent` file parsing via the bundled bencode decoder; supports v1, pure-v2, and hybrid metainfo (BEP 52 `meta version=2` with `file tree` and `piece layers`)
-- BEP-19 WebSeeds from top-level `url-list` metadata (or `ws=` in a magnet link): HTTP(S) mirrors are used to fetch missing pieces with validated byte ranges and piece hashes, alongside peer transfers. Multi-file torrents require a base URL ending in `/`; private torrents do not use WebSeeds
+- BEP-19 WebSeeds from top-level `url-list` metadata (or `ws=` in a magnet link): HTTP(S) mirrors are used to fetch missing pieces with validated byte ranges and piece hashes, alongside peer transfers. For multi-file torrents, `<torrent_name>/<file_path>` is appended to the base URL whether or not it ends in `/`; private torrents do not use WebSeeds
 - WebSeed requests, and the at most three redirects they may follow, must stay on public addresses: loopback, private, link-local, multicast, carrier-grade-NAT, IPv4-mapped IPv6, NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), 6to4 (`2002::/16`), Teredo (`2001::/32`), and benchmarking (`2001:2::/48`) addresses are refused, and so are internal host names (`localhost`, names ending in `.local`, `.lan`, `.internal`, `.localdomain` or `.home.arpa`, and names without a dot). Through a `socks5://` proxy the target is resolved locally and checked before it is handed to the proxy
 - BEP-5 DHT for peer discovery, dual-stack (IPv4 + IPv6 via BEP-32) when an IPv6 socket can be bound; per-torrent continuous `get_peers` polling and `announce_peer` keep the peer supply live throughout the download session. Pure-v2 swarms announce the leading 20 bytes of the SHA-256 info-hash on the v1 DHT/trackers per BEP 52. DHT, LSD, and UPnP/NAT-PMP port forwarding start lazily when the first torrent or magnet is added, keeping idle CPU near zero
 - BEP-42 DHT security extension: once the external address is known (see below), the DHT node ID is derived from it with CRC32C and replaced when it stops matching, at most once every 10 minutes and never behind a P2P proxy. Contacts whose IDs match their address are marked verified in the routing table
@@ -107,7 +107,7 @@ Built on [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/master/crates/ri
 - Sends `NotInterested` when a peer has nothing left for us and advertises `upload_only` (BEP-21) once complete
 - WebSeeds back off on transient errors (HTTP 403, 408, 425, 429 and 5xx, and network errors) and only disable a mirror, or a single file on it, on permanent errors
 - Three disk write failures in a row stop the torrent with an error shown on the task until it is resumed; a seeding torrent stops the same way after three failed reads of data it should serve. A hybrid torrent whose v1 and v2 hashes disagree for a piece also stops with an error
-- Tunable per-peer request pipeline and per-torrent peer cap. All torrents also share a session-wide budget of live peer connections plus pending dials (`bt-max-connections`, default 400, applied live, never above half the open-file soft limit, which the app raises at startup); lowering it only holds back new connections, and a small reserve is kept for magnet metadata fetches, which wait for a slot instead of failing. Running out of file descriptors is treated as back-pressure rather than a failed dial
+- Tunable per-peer request pipeline and per-torrent peer cap. All torrents also share a session-wide budget of live peer connections plus pending dials (`bt-max-connections`, default 400, applied live, never above half the open-file soft limit, which `risuko-bt` raises when the session starts); lowering it only holds back new connections, and a small reserve is kept for magnet metadata fetches, which wait for a slot instead of failing. Running out of file descriptors is treated as back-pressure rather than a failed dial
 - On engine shutdown every torrent is stopped in parallel through the normal stop path, bounded to 10 s overall, so trackers receive `stopped`
 - Optional P2P proxy (`p2p-proxy` / `p2p-udp-proxy`) for TCP peers, HTTP/UDP tracker announces, DHT, and µTP; SOCKS5/SOCKS5H is required for UDP. LSD and UPnP stay on the local network. See the [Proxy Support guide](/docs/guides/proxy)
 - Process-wide IP/CIDR peer blocklist via `risuko.setBtPeerBlocklist` (used by the PeerBanHelper Aria2Next listener)
@@ -140,7 +140,7 @@ Pure-v2 magnet links resolve by fetching the BEP 52 `piece layers` from peers ov
 | `bt-enable-lsd` | BEP-14 Local Service Discovery (default `true`) |
 | `bt-encryption-policy` | MSE/PE policy: `plaintext`, `prefer`, `require` (default `prefer`) |
 | `bt-listen-v6` | Also bind an IPv6 TCP listener and an IPv6 µTP socket (default `false`) |
-| `listen-port` | TCP listener port (default `21301`; first port of a range or list), random port if it cannot be bound |
+| `listen-port` | TCP and µTP listener port (default `21301`; ranges and comma-separated lists expand up to 256 candidates tried in order), falling back to a random port if none can be bound |
 | `bt-force-encryption` | Maps to `require` when `bt-encryption-policy` is unset or `prefer` |
 | `p2p-proxy` | SOCKS5/HTTP proxy for BitTorrent TCP peers and HTTP tracker announces |
 | `p2p-udp-proxy` | Optional SOCKS5/SOCKS5H proxy for DHT, UDP trackers, and µTP; empty reuses `p2p-proxy` |
@@ -203,7 +203,7 @@ when the Download scope is enabled.
 
 ## ED2K
 
-**Crate**: [`risuko-ed2k`](https://github.com/YueMiyuki/Risuko/tree/master/crates/risuko-ed2k)
+**Crate**: [`risuko-ed2k`](https://github.com/YueMiyuki/Risuko/tree/main/crates/risuko-ed2k)
 
 Downloads files by known hash using `ed2k://|file|…` links (server links are rejected). Sources come from `OP_GET_SOURCES` on the configured servers, any `sources,` entries in the link, and the eMule Kad source-discovery service when enabled; only high-ID sources are used. Kad uses UDP to find sources and, while sharing is on, to publish them. Risuko also answers the basic requests other Kad nodes send it (ping, hello, bootstrap, and node lookups), rate limited per sender, and completes the hello handshake that lets other nodes trust its address. Kad packets are obfuscated the way eMule and aMule do it: requests to nodes that support it (Kad version 6 and later) are sent obfuscated, with one plain retry, and obfuscated packets from others are read and answered in kind. Kad does not provide keyword search. Server, peer, and Kad sockets follow the P2P proxy profile (`p2p-proxy` / `p2p-udp-proxy`). Downloads are written to `<name>.part` with a `<name>.part.met` sidecar and resume after pause, crash, or retry; only MD4-verified parts are restored, and the final file appears only after the whole file verifies. The `.met` sidecar is written atomically, so a crash cannot corrupt it. A `.part` or `.met` that belongs to another hash or size is never reused or deleted: with `auto-file-renaming` on the download takes the next free name (`name.1.ext`), with it off the task fails. Removing the task, including removing it from history, deletes both partial files. Files over 4 GiB are supported with eMule-compatible peers that advertise large-file support; other peers are skipped for such files. Sources that place us in their upload queue are kept and re-asked about every 29-31 minutes instead of being dropped, and a download whose sources are all queued keeps waiting instead of failing with "no sources". Sources that fail are retried with a delay that starts at 2 minutes and doubles up to 30 minutes, for up to five attempts. Kad accepts compressed (`0xE5`) replies, and lookups use a sliding window that streams sources as soon as close nodes answer.
 
@@ -248,13 +248,13 @@ Downloads HTTP Live Streaming content:
 
 File Transfer Protocol handler:
 
-- FTP with optional implicit-TLS encryption (FTPS)
-- SFTP (SSH File Transfer Protocol) via `russh` + `russh-sftp`
+- FTP with optional implicit-TLS (port 990) or explicit-TLS (`AUTH TLS`) encryption (FTPS)
+- SFTP (SSH File Transfer Protocol) via `russh` and an in-tree SFTP wire client (`engine/ftp/sftp_wire.rs`)
 - Server host keys pinned on first use (TOFU) via `engine/ssh_known_hosts.rs`; subsequent fingerprint mismatches are refused, and so is every connection while the known-hosts file (`sftp_known_hosts.json` in the config directory) exists but cannot be read or is damaged, or when a new pin cannot be saved. The same store is shared with the SFTP upload sink so trust state stays consistent across download and upload paths
 - Resume from an existing `.part` via FTP `REST` or SFTP positional reads (SFTP reads are pipelined and respect the server's read limit; RSA keys sign with `rsa-sha2`); single file per task (no directory listing or multi-file transfer)
 - The remote size and modification time are saved in a `.resume` sidecar; if either changed, the partial is discarded and the transfer restarts from zero. If the server refuses a resumed FTP `RETR` with a permanent (5xx) reply the transfer restarts from byte 0, while a temporary (4xx) failure keeps the partial
 - FTPS certificate verification on by default (`check-certificate`); SFTP auth tries the PEM private key (`sftp-private-key`) first and falls back to the password, the same as SFTP uploads; tasks that would write the same `.part` path are kept apart as for HTTP
-- Optional HTTP-profile proxy via `all-proxy` / `no-proxy` (local loopback bridge for the FTP control/data connection)
+- Optional HTTP-profile proxy via `all-proxy` / `no-proxy` (direct TCP proxy tunnel for SFTP and FTP control/data connections; implicit-TLS FTPS on port 990 refuses proxying unless bypassed)
 
 ## Media (yt-dlp)
 
@@ -372,8 +372,8 @@ owns sinks, routing rules, and a bounded job queue. Each protocol implements an
 | `rules.rs` | `UploadRule` matcher (categories, extensions, size bounds, task kinds) |
 | `webdav.rs` | WebDAV: single `PUT`, `MKCOL` for missing parents, optional Basic auth, optional self-signed-cert mode |
 | `s3.rs` | S3-compatible: SigV4 with `UNSIGNED-PAYLOAD`. Single `PUT` up to 128 MiB, then a 3-step multipart pipeline (`POST ?uploads=` → `PUT ?partNumber&uploadId` → `POST ?uploadId`) with four parts in flight, a 64 MiB default part size (doubled until the file fits in 10,000 parts) and best-effort `DELETE ?uploadId` to abort orphaned uploads. Virtual-host or path-style URLs |
-| `sftp.rs` | SFTP via `russh` + `russh-sftp`, password or PEM private-key auth. Server host keys are pinned on first use (TOFU) via the shared `ssh_known_hosts` store and refused on mismatch |
-| `ftp.rs` | FTP, implicit-TLS FTPS (port 990), and explicit-TLS FTPS (`AUTH TLS`) via `suppaftp`, optional self-signed-cert mode (`insecure`) |
+| `sftp.rs` | SFTP via `russh` and the in-tree SFTP wire client (`engine/ftp/sftp_wire.rs`), password or PEM private-key auth. Server host keys are pinned on first use (TOFU) via the shared `ssh_known_hosts` store and refused on mismatch |
+| `ftp.rs` | FTP, implicit-TLS FTPS (port 990), and explicit-TLS FTPS (`AUTH TLS`) via the in-tree FTP client (`engine/ftp/client.rs`), optional self-signed-cert mode (`insecure`) |
 
 Sink selection is per-task override → first matching rule → default sink id.
 The manager runs uploads on a `tokio::Semaphore` (default permits = `2`,
@@ -397,10 +397,10 @@ configuration.
 | M3U8/HLS | `*.m3u8`, `*.m3u` | `risuko.addUri` (sniffed) | `addM3u8` | `risuko download <url>` |
 | FTP/FTPS/SFTP | `ftp(s)://`, `sftp://` | `risuko.addUri` (sniffed) | `addFtp` | `risuko download <url>` |
 | Media (yt-dlp) | media host allowlist (~26 sites) | `risuko.addUri` (sniffed) or `risuko.addMedia` | — | `risuko download <url>` |
-| ADC / Direct Connect | `adc://`, `adcs://` | Not available over RPC (`-32602`) | — | — |
-| Gnutella 0.6 | `gnutella://`, `gnet://` | Not available over RPC (`-32602`) | — | — |
-| Gnutella2 (G2) | `g2://` | Not available over RPC (`-32602`) | — | — |
+| ADC / Direct Connect | `adc://`, `adcs://` | Not available over RPC (error `1`) | — | — |
+| Gnutella 0.6 | `gnutella://`, `gnet://` | Not available over RPC (error `1`) | — | — |
+| Gnutella2 (G2) | `g2://` | Not available over RPC (error `1`) | — | — |
 
-A single-URI `risuko.addUri` call sniffs `magnet:`, M3U8, ED2K, FTP/FTPS/SFTP, and allowlisted media URLs (or any `http(s)` URL with `force-ytdlp`) and dispatches to the corresponding handler. Passing multiple URIs to `risuko.addUri` requires every URI to be a plain `http(s)` mirror of one file. Legacy P2P links (`adc://`, `adcs://`, `gnutella://`, `gnet://`, `g2://`) are refused over JSON-RPC (`-32602`) and are only accepted through `RisukoCore::add_uri` in the desktop and Android apps. The CLI's `download` command distinguishes local `.torrent` files (`risuko.addTorrent`) and media URLs (`is_media_uri` or `--ytdlp` → `risuko.addMedia`); everything else is passed to `risuko.addUri`. The Node.js API exposes protocol-specific functions (`addTorrent`, `addMagnet`, `addEd2k`, `addM3u8`, `addFtp`) that call `TaskManager` directly without scheme sniffing.
+A single-URI `risuko.addUri` call sniffs `magnet:`, M3U8, ED2K, FTP/FTPS/SFTP, and allowlisted media URLs (or any `http(s)` URL with `force-ytdlp`) and dispatches to the corresponding handler. Passing multiple URIs to `risuko.addUri` requires every URI to be a plain `http(s)` mirror of one file. Legacy P2P links (`adc://`, `adcs://`, `gnutella://`, `gnet://`, `g2://`) are refused over JSON-RPC (application error code `1`) and are only accepted through `RisukoCore::add_uri` in the desktop and Android apps. The CLI's `download` command distinguishes local `.torrent` files (`risuko.addTorrent`) and media URLs (`is_media_uri` or `--ytdlp` → `risuko.addMedia`); everything else is passed to `risuko.addUri`. The Node.js API exposes protocol-specific functions (`addTorrent`, `addMagnet`, `addEd2k`, `addM3u8`, `addFtp`) that call `TaskManager` directly without scheme sniffing.
 
 Over JSON-RPC, a task or global option may not save outside the download folders (`dir`, or an `out` that leaves the save folder) or name a local file for the engine to read (`load-cookies`, `netrc-path`, the yt-dlp `cookies` file, and an `sftp-private-key` given as a path rather than pasted key text) unless the system option `rpc-allow-any-dir` (**Let RPC clients use any local path**) is on. It is off by default and cannot be changed over RPC. Creating torrents, registering shares and the completion-script options are not available over RPC at all.

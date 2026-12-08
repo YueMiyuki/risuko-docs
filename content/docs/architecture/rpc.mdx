@@ -7,7 +7,7 @@ Risuko exposes a JSON-RPC 2.0 server over HTTP. The CLI uses this interface, and
 
 ## Connection
 
-The RPC server listens on `http://127.0.0.1:16800/jsonrpc` by default. Host, port, and secret come from the `rpc-host`, `rpc-listen-port`, and `rpc-secret` config keys. In the desktop app they are under **Preferences > Advanced > RPC** as **Server Address**, **RPC Listen Port** and **RPC Secret**. Server Address is **This device only** (`127.0.0.1`) or **All network interfaces** (`0.0.0.0`); any other stored value is listed as **Custom**. Saving a changed address, port or secret restarts the engine.
+The RPC server listens on `http://127.0.0.1:16800/jsonrpc` by default. Host, port, and secret come from the `rpc-host`, `rpc-listen-port`, and `rpc-secret` config keys. In the desktop app, **RPC Listen Port** and **RPC Secret** are under **Preferences > Advanced > RPC**, while `rpc-host` (`127.0.0.1` by default, or `0.0.0.0` for all IPv4 interfaces) is configured in `user.json` or via `risuko config set rpc-host`. Changing the address, port, or secret restarts the engine.
 
 Besides `POST`, the same endpoint accepts `GET /jsonrpc?method=<name>&id=<id>&params=<base64(JSON array)>`. An optional `jsoncallback` query parameter wraps the response in JSONP. A `GET` with an `Upgrade: websocket` header opens a WebSocket instead (see below).
 
@@ -66,7 +66,7 @@ To block DNS rebinding, requests whose `Host` header names a DNS host other than
 
 `risuko.addTorrent` takes the `uris` argument for aria2 compatibility but ignores it. `risuko.addMetalink` accepts a standard-base64 Metalink document (`.meta4` / `.metalink`). `risuko.updateTask` applies a `{ uris, dir, out, trackers, options }` patch; see [updateTask](/docs/node-api/tasks#updatetask).
 
-Task options are filtered before they reach the engine. The following option keys are silently stripped without an error in every add call, in `changeOption` and `changeGlobalOption`, and in the `options` of an `updateTask` patch: `risuko-completion-script-*` (the entire completion-script family), `usenet-profiles`, `upload-sink-id`, `risuko-seed-in-place`, `risuko-rpc-untrusted`, and `risuko-resumed`. Names are compared with case and punctuation ignored, and any option name containing non-ASCII characters is dropped too, so blocked keys cannot be smuggled in under another spelling. Options that name a local path or redirect network traffic are checked as described in [Authentication](#authentication) and [Local paths](#local-paths).
+Task options are filtered before they reach the engine. The following option keys are silently stripped without an error in every add call, in `changeOption` and `changeGlobalOption`, and in the `options` of an `updateTask` patch: `risuko-completion-script-*` (the entire completion-script family), `usenet-profiles`, `upload-sink-id`, `risuko-seed-in-place`, `risuko-rpc-untrusted`, `risuko-resumed`, and `risuko-cookie-mirrors`. Names are compared with case and punctuation ignored, and any option name containing non-ASCII characters is dropped too, so blocked keys cannot be smuggled in under another spelling. Options that name a local path or redirect network traffic are checked as described in [Authentication](#authentication) and [Local paths](#local-paths).
 
 `risuko.addNzb` accepts a standard-base64 NZB document, not a URL. It creates
 one Usenet task from the parsed manifest. The options object may select a
@@ -137,7 +137,7 @@ this method through the Aria2Next-compat listener (see below).
 
 ### Credential Redaction
 
-Responses from `getOption`, `getGlobalOption`, `tellStatus`, `tellActive`, `tellWaiting`, `tellStopped`, `getUris`, and `getServers` redact sensitive credentials before returning them over RPC: URL userinfo (`user:pass@`), proxy URL credentials, `Authorization` / `Proxy-Authorization` / `Cookie` headers, and secret option keys (such as `rpc-secret`, `pbh-rpc-secret`, and private keys).
+Responses from `getOption`, `getGlobalOption`, `tellStatus`, `tellActive`, `tellWaiting`, `tellStopped`, `getFiles`, `getUris`, and `getServers` redact sensitive credentials before returning them over RPC: URL userinfo (`user:pass@`), proxy URL credentials, `Authorization` / `Proxy-Authorization` / `Cookie` headers, and secret option keys (such as `rpc-secret`, `pbh-rpc-secret`, and pasted PEM text in `sftp-private-key`).
 
 ### Session
 
@@ -277,7 +277,7 @@ An RPC client can only ask the engine to save into the download folders and cann
 With it off, these requests fail with `-32602`:
 
 - A task `dir` outside the allowed folders: the download folder (the `dir` setting), the `file-category-dirs` folders and the folders of existing routing rules, plus their subfolders. A folder that does not exist yet is judged by its nearest existing parent. Relative paths, `..` steps and symlinks that lead out of an allowed folder are refused.
-- A task `out` that is an absolute path, starts with a drive/root prefix or `~` home reference, contains path separators (`/`, `\`), `:`, NUL (`\0`), CR (`\r`), LF (`\n`), or `..` parent segments, is `.` / `..`, ends with `.` or space, is a Windows reserved device name (`CON`, `NUL`, `PRN`, etc.), or resolves outside the save folder.
+- A task `out` that is whitespace-only, is an absolute path, starts with a drive/root prefix or `~` home reference, contains path separators (`/`, `\`), NUL (`\0`), CR (`\r`), LF (`\n`), or `..` parent segments, is `.` / `..`, resolves outside the save folder, or (on Windows) contains `:`, ends with `.` or space, or names a reserved device (`CON`, `NUL`, `PRN`, etc.).
 - A task option that names a local file: `load-cookies`, `netrc-path`, `cookies` (the yt-dlp cookie file) or `sftp-private-key`, or `saved-login` (always refused over RPC). An empty value is accepted, and `sftp-private-key` still accepts the key text itself.
 - A `changeGlobalOption` call that sets `dir`, `file-category-dirs` or `task-routing-rules`, or one of the four file options above.
 - Network-endpoint options that point to non-public hosts: `doh-url` must be a public `https://` endpoint, `doh-bootstrap` entries must be public IP addresses, and `ed2k-server` entries must be public hosts (loopback, private, link-local, CGNAT/shared, multicast, and internal hostnames are refused).

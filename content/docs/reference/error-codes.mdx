@@ -135,7 +135,7 @@ Codes are assigned by pattern-matching the failure message text; network pattern
 
 ### Auto-retry
 
-With auto-retry on, an errored task is retried up to `auto-retry-max-attempts` times (default `5`, `0` means no limit). Codes that a retry cannot fix are never retried: 300, 301, 302, 315, 400, 401, 502, 530, 531, 533, 534, 540, 541, 542, 550, 551, 552, 553 and 554. A task that fails with 315 opens the Cloudflare dialog in the desktop app instead. A headless engine started from the command line applies the same retry rules.
+With auto-retry on, an errored task is retried up to `auto-retry-max-attempts` times (default `5`; `0` means unlimited, capped at `1000`). Codes that a retry cannot fix are never retried: 300, 301, 302, 315, 400, 401, 502, 530, 531, 533, 534, 540, 541, 542, 550, 551, 552, 553 and 554. A task that fails with 315 opens the Cloudflare dialog in the desktop app instead. A headless engine started from the command line applies the same retry rules.
 
 ### Usenet Errors
 

@@ -16,9 +16,23 @@ const contentSecurityPolicy = [
   "frame-ancestors 'self'",
 ].join("; ");
 
+const ogFonts = [
+  "./node_modules/geist/dist/fonts/geist-pixel/GeistPixel-Line.woff2",
+  "./node_modules/geist/dist/fonts/geist-sans/Geist-Regular.woff2",
+  "./node_modules/geist/dist/fonts/geist-sans/Geist-Medium.woff2",
+  "./node_modules/geist/dist/fonts/geist-sans/Geist-SemiBold.woff2",
+  "./node_modules/geist/dist/fonts/geist-mono/GeistMono-Regular.woff2",
+  "./node_modules/geist/dist/fonts/geist-mono/GeistMono-Medium.woff2",
+];
+
 /** @type {import('next').NextConfig} */
 const config = {
-  serverExternalPackages: ["@takumi-rs/core", "@takumi-rs/image-response"],
+  serverExternalPackages: ["@takumi-rs/core", "takumi-js"],
+  outputFileTracingIncludes: {
+    "/og/**": ogFonts,
+    "/opengraph-image*": ogFonts,
+    "/download/opengraph-image*": ogFonts,
+  },
   reactStrictMode: true,
   images: {
     formats: ["image/avif", "image/webp"],

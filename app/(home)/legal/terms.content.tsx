@@ -28,8 +28,8 @@ export const termsContent: LegalContent = {
             <p>
               These Terms of Service govern your use of <strong>Risuko</strong>,
               an open-source download manager, including its desktop app,
-              command-line interface, and related tools (together, the{" "}
-              <strong>“Software”</strong>).
+              Android app, command-line interface, Node.js library, and related
+              tools (together, the <strong>“Software”</strong>).
             </p>
             <p>
               By downloading, installing, or using the Software, you agree to be
@@ -215,7 +215,8 @@ export const termsContent: LegalContent = {
           <>
             <p>
               本服务条款适用于你对 <strong>Risuko</strong>
-              （一款开源下载管理器，包括其桌面应用、命令行工具及相关组件，统称
+              （一款开源下载管理器，包括其桌面应用、Android
+              应用、命令行工具、Node.js 库及相关组件，统称
               <strong>“本软件”</strong>）的使用。
             </p>
             <p>
@@ -374,7 +375,8 @@ export const termsContent: LegalContent = {
           <>
             <p>
               本服務條款適用於你對 <strong>Risuko</strong>
-              （一款開源下載管理器，包括其桌面應用程式、命令列工具及相關元件，統稱
+              （一款開源下載管理器，包括其桌面應用程式、Android
+              應用程式、命令列工具、Node.js 函式庫及相關元件，統稱
               <strong>「本軟體」</strong>）的使用。
             </p>
             <p>

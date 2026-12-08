@@ -18,7 +18,7 @@ Or use Homebrew:
 brew install yuemiyuki/risuko/risuko-cli
 ```
 
-Or download standalone binaries from the [download page](/download) or [GitHub Releases](https://github.com/YueMiyuki/risuko/releases).
+Or download standalone binaries from the [download page](/download) or [GitHub Releases](https://github.com/YueMiyuki/Risuko/releases).
 
 The npm package needs Node.js 18 or later. On Debian, Ubuntu and Fedora you can also install the `risuko-cli` package from the APT and DNF repositories; there the command is `risuko-cli`, because `risuko` is the desktop app (see [Installation](/docs/getting-started/installation#cli)). The Linux binaries (standalone, npm and APT/DNF) are built against glibc 2.17, so they also run on older distributions.
 
@@ -56,7 +56,7 @@ risuko <command> [options]
 - The CLI dials the `rpc-host` config value; a wildcard host (`0.0.0.0`, `::`) or an empty one is dialled as `127.0.0.1`
 - Use `--rpc-secret` to pass an authentication token when the engine has `rpc-secret` configured; if omitted, the CLI falls back to the `rpc-secret` value from `system.json` in the config directory (generated on first run, see [RPC authentication](/docs/architecture/rpc#authentication))
 - If the running engine rejects the secret, the CLI reports the authentication failure ("A Risuko instance is running but rejected the RPC secret…") instead of starting a second engine; pass the right `--rpc-secret` or check `rpc-secret` in `system.json`
-- An engine that is already running (the desktop app or `risuko serve`) treats the CLI like any other RPC client, so `download --dir` and `create-torrent --seed` must stay inside its download folders, and `--out` must not lead outside the save folder, unless its `rpc-allow-any-dir` setting is on (see [`download`](/docs/cli/commands#download)). The temporary engine started by `download` has no such limit
+- An engine that is already running (the desktop app or `risuko serve`) treats the CLI like any other RPC client, so `download --dir` and `create-torrent --seed` must stay inside its download folders, and `--out` must stay a plain filename inside the save folder, unless its `rpc-allow-any-dir` setting is on (see [`download`](/docs/cli/commands#download)). The temporary engine started by `download` sets its global `dir` to `--dir` (so `--dir` is unrestricted), while `--out` is still checked as a plain filename unless `rpc-allow-any-dir` is enabled in `system.json`
 - Use `--json` for machine-readable output on `download`, `status`, `global-stat`, `files`, `peers`, `create-torrent`, and `config list`; `pause-all`, `resume-all`, `purge`, and `shutdown` accept the flag but ignore it
 - Errors print `Error: <message>` to stderr and exit with status 1. `remove` tries every GID it is given and then exits 1 if any of them failed
 - Ctrl+C (and `SIGTERM` on Unix) during `download` or `serve` stops an engine the command started, after saving its session; a second signal exits immediately

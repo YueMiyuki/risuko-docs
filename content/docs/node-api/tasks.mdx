@@ -7,11 +7,11 @@ description: "Add downloads from Node.js (URLs, torrents, magnets, ED2K, HLS and
 
 All `add*` functions return a GID (Global ID) string that identifies the download task.
 
-`addUri`, `addTorrent`, and `addEd2k` have corresponding JSON-RPC methods. `addMagnet`, `addM3u8`, and `addFtp` are available only through the Node.js bindings — they call the engine manager directly (not via RPC). The reverse also applies: `addMedia`, `addMetalink`, `addNzb`, `changePosition`, `getServers`, `forcePause`/`forcePauseAll`, `forceRemove`, the routing-rule methods, and `setBtPeerBlocklist` exist only over [JSON-RPC](/docs/architecture/rpc).
+`addUri`, `addTorrent`, and `addEd2k` have corresponding JSON-RPC methods. `addMagnet`, `addM3u8`, and `addFtp` are dedicated Node.js bindings that call the engine manager directly (over JSON-RPC those schemes are added via `risuko.addUri`). The reverse also applies: `addMedia`, `addMetalink`, `addNzb`, `changePosition`, `getServers`, `getVersion`, `getSessionInfo`, `forcePause`/`forcePauseAll`, `forceRemove`, `shutdown`/`forceShutdown`, `system.*`, the routing-rule methods, and `setBtPeerBlocklist` exist only over [JSON-RPC](/docs/architecture/rpc).
 
 ### addUri
 
-Download from one or more HTTP/HTTPS URLs. Multiple URLs are treated as mirrors for the same file.
+Download from one or more HTTP/HTTPS URLs (multiple URLs are treated as mirrors for the same file). Calling `addUri` with a single `thunder://`, `magnet:`, or `.meta4`/`.metalink` URI also dispatches to the matching handler.
 
 ```ts
 function addUri(
@@ -129,7 +129,7 @@ Options are passed as a flat object. String values follow the aria2 convention; 
 
 ### pause
 
-Pause an active download.
+Pause an active or waiting download.
 
 ```ts
 function pause(gid: string): Promise<void>;
@@ -264,6 +264,7 @@ const partial = await tellStatus(gid, ["status", "completedLength"]);
 | `downloadSpeed` | `string` | Current download speed (bytes/s) |
 | `uploadSpeed` | `string` | Current upload speed (bytes/s); BitTorrent and eD2K |
 | `uploadLength` | `string` | Uploaded bytes; BitTorrent and eD2K |
+| `seedingTime` | `string` | Total time spent seeding in milliseconds; BitTorrent and eD2K |
 | `files` | `object[]` | Array of file information |
 | `connections` | `string` | Number of connections (the peers being uploaded to, for a seeding eD2K task) |
 | `dir` | `string` | Download directory |
@@ -275,7 +276,7 @@ const partial = await tellStatus(gid, ["status", "completedLength"]);
 | `errorMessage` | `string` | Error description |
 | `mirrors` | `object[]` | HTTP tasks with two or more URLs: one entry per mirror with `uri`, `completedLength`, `downloadSpeed`, `connections` and `status` (`"active"` while it has connections, `"idle"`, or `"failing"` after repeated failures), all numbers as strings. This is where the Node API exposes per-mirror speeds; there is no `getServers` |
 
-BitTorrent tasks include additional fields such as `infoHash`, `infoHashV2` (v2 and hybrid torrents), `metaVersion`, `bittorrent` (the torrent name is nested at `bittorrent.info.name`, with `bittorrent.info.dirName` added when the folder name on disk differs from it, as it can on Windows, alongside `comment`, `creationDate` and `announceList`), `seeder` (the string `"true"` or `"false"`), `numSeeders`, `swarmSeeders` and `swarmLeechers` (counts reported by trackers, present on active torrents when known), `pieceLength`, and `numPieces`. ED2K tasks include `ed2kLink`, `numPeers`, `ed2kKad`, and `seeder`; M3U8 tasks include `m3u8Link`; Usenet tasks include `usenet`, `usenetStage`, `usenetWarning`, and `usenetRepairFailure`. Multi-connection HTTP downloads include `chunkProgress`, an array of `{ completedLength, totalLength }` per chunk.
+BitTorrent tasks include additional fields such as `infoHash`, `infoHashV2` (v2 and hybrid torrents), `metaVersion`, `bittorrent` (`info.name`, `info.dirName` when the folder name on disk differs, `comment`, numeric `creationDate`, `announceList`, `infoHash`, `infoHashV2`, and `metaVersion`), `seeder` (the string `"true"` or `"false"`), `numSeeders`, `swarmSeeders` and `swarmLeechers` (counts reported by trackers, present on active torrents when known), `pieceLength`, and `numPieces`. ED2K tasks include `ed2kLink`, `numPeers`, `ed2kKad`, and `seeder`; M3U8 tasks include `m3u8Link`; Usenet tasks include `usenet`, `usenetStage`, `usenetWarning`, and `usenetRepairFailure`. Multi-connection HTTP downloads (when `connections > 1` and `totalLength > 0`) include `chunkProgress`, an array of `{ completedLength, totalLength }` strings per chunk.
 
 ### tellActive
 
@@ -349,6 +350,10 @@ Each peer object includes aria2-compatible fields (`ip`, `port`, `amChoking`,
 `peerId`, `peerClientName`, `percent`, `amInterested`, `peerInterested`,
 `downloadSpeed`, `uploadSpeed`, `downloaded`, `uploaded`, `progress`,
 `incoming`, `snubbed`, `handshaking`, `optimisticUnchoke`, and `bitfield`.
+Unlike `tellStatus` (which stringifies counters), `getPeers` returns JSON
+numbers for `downloadSpeed`, `uploadSpeed`, `downloaded`, `uploaded`,
+`percent`, and `progress`, and JSON booleans for `incoming`, `snubbed`,
+`handshaking`, and `optimisticUnchoke`.
 
 ### getUris
 

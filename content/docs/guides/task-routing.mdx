@@ -22,10 +22,14 @@ When a new task is created, the engine picks a filename hint:
   file's name, then `usenet`), and ADC, Gnutella, and G2 the name parsed from
   the URI.
 
-A trailing `.part` on the hint is ignored, so desktop tasks (whose `out`
-carries a `.part` suffix while downloading) match on their final name. Desktop
-magnet links without a rename get a `download-<hash>` name and so don't route
-by content filename. The engine then walks the configured rules:
+For HTTP and FTP/SFTP tasks, a trailing `.part` on the hint is ignored so
+desktop tasks (whose `out` carries a `.part` suffix while downloading) match on
+their final name. Torrent, magnet, M3U8, and media tasks do not strip `.part`,
+so a single-file desktop `.torrent` (whose `out` is set to `<name>.part`) or a
+renamed magnet with a `.part` suffix will not match extension globs such as
+`*.mkv`. Desktop magnet links without a rename leave `out` unset and receive
+the `download.magnet` placeholder, so they don't route by content filename. The
+engine then walks the configured rules:
 
 1. **Custom routing rules** — the first **enabled** rule whose
    case-insensitive glob `pattern` matches the filename wins. The matching
@@ -73,11 +77,12 @@ All fields except `enabled` are required when adding a rule over RPC.
 
 ## Managing Rules
 
-### Desktop App
+### Config File & CLI
 
-Open **Preferences → Basic → Task Routing Rules** to add, edit, toggle, and
-remove rules. Saving `task-routing-rules` in Preferences applies live
-immediately without restarting the engine.
+`task-routing-rules` is stored in `user.json` (and is not currently exposed as
+a form in the GPUI desktop Preferences UI). Edit `user.json` directly or use
+`risuko config set task-routing-rules '[...]'` and restart the engine. (When
+saved through `risuko-core`, updated rules apply live without restarting.)
 
 ### RPC
 
@@ -104,8 +109,7 @@ through `changeGlobalOption` is refused under the same rule.
 
 Rule changes made over RPC update the running engine only — they are not
 written back to `user.json`, so they are lost on restart. To persist rules,
-manage them from the desktop app or set `task-routing-rules` in the user
-config directly.
+set `task-routing-rules` in `user.json` (or via `risuko config set`) directly.
 
 ```bash
 curl -X POST http://localhost:16800/jsonrpc \

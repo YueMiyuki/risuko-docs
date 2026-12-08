@@ -102,7 +102,7 @@ An RPC client (the CLI against a running server, curl, a web UI) can only save i
 risuko config set rpc-allow-any-dir true
 ```
 
-The temporary engine that `risuko download` starts for itself is not subject to the rule.
+The temporary engine that `risuko download` starts for itself sets its global `dir` to `-d` (so `-d` is unrestricted), while `--out` filename checks, local-file option refusals, and withholding of stored browser cookies / `.netrc` still apply unless `rpc-allow-any-dir` is enabled in `system.json`.
 
 ## Auto-retry and completion scripts
 

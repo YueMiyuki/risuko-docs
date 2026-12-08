@@ -25,10 +25,12 @@ https://example.com/another.zip
   device names (`CON`, `NUL`, `PRN`, etc.).
 - A per-URL rename always wins over the form-level **File name** field
   (which still supports the index expansion rule, e.g. `file-(01+1).zip`).
-- On a magnet link the rename is passed as the task's `out`, which only
-  feeds [task routing](/docs/guides/task-routing); the downloaded files keep
-  the names from the torrent metadata. `.torrent` files are added separately
-  and are not affected.
+- On a magnet link in the desktop **Add Task** dialog, a per-URL rename
+  directive is used only as the preview label — to pass an `out` name for
+  [task routing](/docs/guides/task-routing) on a magnet, use the form-level
+  **File name** field (downloaded files still keep the names from the torrent
+  metadata). When a single `.torrent` file is queued, the form-level **File
+  name** field also applies to single-file torrents.
 
 For `thunder://` links and `curl ...` paste-as-task entries, multi-line `curl`
 commands are joined first and `thunder://` links are decoded per line; placing
@@ -42,17 +44,20 @@ file from several servers, use one of these instead:
 
 - The **Mirrors** tab. Paste one `http(s)` URL per line (or whitespace-separated)
   and they all become a single task, named by the **File name** field when you
-  set one. Case-insensitive duplicate URLs are dropped. Any URL that is not
-  `http://` or `https://`, or whose path ends in `.m3u8`, `.m3u`, or `.nzb`, is
-  rejected and nothing is added until it is removed.
+  set one. Duplicate URLs are dropped (scheme and host are compared
+  case-insensitively while path and query remain case-sensitive for valid URLs).
+  Any URL that is not `http://` or `https://`, or whose path ends in `.m3u8`,
+  `.m3u`, or `.nzb`, is rejected and nothing is added until it is removed.
 - The mirror box on a queued link. Expand a link on the **Links** tab and add
   mirror URLs ("Mirror URL (same file, another server)"). The card then shows
-  "N sources". A mirror must be http(s) and differ from the link itself and from
-  the mirrors already added.
+  "N sources". A mirror must be a plain `http(s)` file URL (not `.m3u8`, `.m3u`,
+  or `.nzb`) and differ from the link itself and from the mirrors already added.
 
 Every link must point to the same file. The first one is the primary: its host
-decides where the task's `Authorization` header and stored browser cookies may
-go.
+decides where the task's `Authorization` header (and any stored browser
+User-Agent) may go. Stored browser cookies are resolved per mirror host from
+`browser_cookies.json`, so each mirror only ever receives cookies saved for its
+own host — cookies from one host never leak to another.
 
 When the servers support range requests and the file is big enough to split (at
 least twice `min-split-size`, 1 MiB by default), pieces download from all mirrors
@@ -69,32 +74,36 @@ next on an error. When the mirrors are on at least two different hosts or ports:
   that is crawling on a slow one is taken over when another mirror would finish
   it in under half the time.
 
-Setting **Mirror selection** (`uri-selector`, under **Preferences → Advanced →
-HTTP / Network reliability**) to **In order** turns the balancing off:
-connections go to the first mirror in the list that has room. The
-`max-connection-per-server` option caps the connections to each mirror.
+Setting `uri-selector` to `"inorder"` in `system.json` (or via
+`risuko config set uri-selector inorder`, or per task via RPC/Node) turns the
+balancing off: connections go to the first mirror in the list that has room.
+The `max-connection-per-server` option caps the connections to each mirror.
 
-Select a task with two or more mirrors in the task list to see one row per
-mirror: its host (with the path when mirrors share a host), the share of the file
-it has delivered, its speed, its connections, and **Failing** or **Not in use**
-when it has none.
+Select a single-file task with two or more mirrors in the task list to see up
+to 6 mirror rows showing each mirror's truncated URI and current status
+(`used`, `waiting`, etc.). Detailed per-mirror speeds, bytes delivered, and
+connection counts are exposed through JSON-RPC (`tellStatus` `mirrors` and
+`getServers`) and the Node.js API.
 
 The task's `Authorization` header is sent only to mirrors with the same scheme,
-host and port as the first link. Turn on **Send login to all HTTPS mirrors**
-(`send-auth-to-all-mirrors`, in the same section, off by default) to send it to
-every https mirror. It never goes to a plain `http://` mirror.
+host and port as the first link. Set `send-auth-to-all-mirrors` to `true` in
+`system.json` (or via `risuko config set` / per-task options; off by default)
+to send it to every https mirror. It never goes to a plain `http://` mirror.
 
 ## Scheduled Starts
 
-The desktop app can hold non-torrent tasks until a future time. Open the
-**Schedule** dialog from a waiting or paused task's action menu (there is no
-Time field in the Add Task dialog); Risuko stores the Unix timestamp in the
-`risuko-start-at` task option and moves the task to status `scheduled`.
+The desktop app can hold non-torrent tasks until a future time. Click the
+**Schedule** button (clock icon) on a waiting or paused task row's hover action
+bar (there is no time field in the Add Task dialog) and pick a delay (`15m`,
+`30m`, `1h`, `3h`, or a custom number of minutes). Risuko records the start
+timestamp on the task (`startAt`) and moves its status to `scheduled`. (When
+creating a task programmatically, a Unix timestamp can also be passed via the
+`risuko-start-at` task option.)
 
 - Scheduled items live in the **Scheduled** list until their `startAt` time.
 - Torrent and magnet tasks are not schedulable.
-- Scheduled tasks can be rescheduled or started immediately from the task
-  action menu.
+- Scheduled tasks can be rescheduled or started immediately from the task row
+  actions.
 - If the app misses the start time by more than 5 minutes, the task remains
   scheduled with `scheduleMissed: true` and the desktop app offers to start the
   missed tasks manually.
@@ -104,10 +113,9 @@ Time field in the Add Task dialog); Risuko stores the Unix timestamp in the
 
 ## Queue Order And Concurrency
 
-In the All, Active, Waiting, and Scheduled lists (when default sorting is active
-and no filter is applied), click a task row's reorder grip to move it up one
-slot, or Shift-click the grip to move it down one slot. The order is persisted
-through the engine session.
+When default sorting is active and no search or tag filter is applied, click a
+task row's reorder grip to move it up one slot, or Shift-click the grip to move
+it down one slot. The order is persisted through the engine session.
 
 For non-torrent tasks, `max-concurrent-downloads` is a strict queue cap. When a
 higher-priority waiting or due scheduled task should run, the engine preempts a

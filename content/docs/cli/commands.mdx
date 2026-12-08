@@ -19,7 +19,7 @@ The command waits until the task ends. It exits 0 on completion, or 1 with `Down
 
 | Argument | Description |
 |----------|-------------|
-| `url...` | URL(s), a magnet link, or a path to a `.torrent` file. Multiple URLs are treated as HTTP mirrors of the same file, and the engine spreads the connections across them by measured speed. An `Authorization` header goes only to mirrors on the first URL's scheme, host and port, plus `https` mirrors elsewhere when the `send-auth-to-all-mirrors` setting is on. The CLI rejects extra inputs alongside a local `.torrent` file, a media-host URL, or `--ytdlp`; if a magnet is mixed with other URLs, the engine keeps only the magnet. A `.torrent` is detected only when the path ends in `.torrent` and exists locally; a remote `.torrent` URL downloads as a plain file |
+| `url...` | URL(s), a magnet link, or a path to a `.torrent` file. Multiple URLs are treated as HTTP mirrors of the same file, and the engine spreads the connections across them by measured speed. An `Authorization` header goes only to mirrors on the first URL's scheme, host and port, plus `https` mirrors elsewhere when the `send-auth-to-all-mirrors` setting is on. The CLI rejects extra inputs alongside a local `.torrent` file, a media-host URL, or `--ytdlp`, and the engine's RPC layer rejects mixing a magnet or non-HTTP URL with other URLs in one call. A `.torrent` is detected only when the path ends in `.torrent` and exists locally; a remote `.torrent` URL downloads as a plain file |
 
 ### Options
 
@@ -43,10 +43,10 @@ The command waits until the task ends. It exits 0 on completion, or 1 with `Down
 | `--rpc-secret` | — | — | RPC authentication token |
 | `--json` | — | — | Output as JSON |
 
-`--doh-url` and `--doh-bootstrap` change the engine's DoH settings while the command runs and restore the previous values when it ends. DoH is engine-wide, so other downloads running in the same engine use it for that time too. `--doh-url` without `--doh-bootstrap` clears the bootstrap addresses, and `--doh-bootstrap` on its own only sets them without turning DoH on. To keep DoH on, set `doh-enable`, `doh-url` and `doh-bootstrap` with [`config set`](#config-set).
+`--doh-url` and `--doh-bootstrap` change the engine's DoH settings over RPC while the command runs and restore the previous values when it ends. DoH is engine-wide, so other downloads running in the same engine use it for that time too. `--doh-url` without `--doh-bootstrap` clears the bootstrap addresses, and `--doh-bootstrap` on its own only sets them without turning DoH on. Changing `doh-*` over RPC requires a non-empty `rpc-secret` on the engine (and unless `rpc-allow-any-dir` is enabled, `doh-url` must be a public `https://` endpoint and `doh-bootstrap` entries must be public IP addresses). To keep DoH on, set `doh-enable`, `doh-url` and `doh-bootstrap` with [`config set`](#config-set).
 
 <Callout type="warn">
-An engine that is already running (the desktop app or `risuko serve`) treats the CLI like any other RPC client. `--dir` has to be inside the engine's download folder, one of its category folders or a task-routing folder, and `--out` must not lead outside the save folder. Otherwise the engine refuses the task with an error such as `Saving to <dir> is not allowed for RPC clients`. To lift the rule, turn on **Let RPC clients use any local path** in the app's advanced settings, or set `rpc-allow-any-dir` to `true` in the engine's `system.json` and restart it; the setting cannot be changed over RPC. The temporary engine that `download` starts for itself has no such limit.
+An engine that is already running (the desktop app or `risuko serve`) treats the CLI like any other RPC client. `--dir` has to be inside the engine's download folder, one of its category folders or a task-routing folder, and `--out` must stay a plain filename inside the save folder (no path separators, `..` steps, or absolute paths). Otherwise the engine refuses the task with an error such as `Saving to <dir> is not allowed for RPC clients`. To lift the rule, turn on **Let RPC clients use any local path** in the app's advanced settings, or set `rpc-allow-any-dir` to `true` in the engine's `system.json` and restart it; the setting cannot be changed over RPC. The temporary engine that `download` starts for itself sets its global `dir` to `--dir` (so `--dir` is unrestricted), while `--out` is still checked as a plain filename unless `rpc-allow-any-dir` is enabled in `system.json`.
 </Callout>
 
 ### Examples
@@ -242,7 +242,7 @@ Each key is written to the file the engine reads it from, and the command prints
 
 A key that is in neither group is not a known setting: it is stored in `user.json` after a note on stderr (`'<key>' is not a known setting; stored in user.json`), and the engine ignores it there. Engine options that have no setting of their own can still be passed through the user-scope `engine-overrides` object (see [Configuration](/docs/configuration#user-config)); setting it replaces the whole object.
 
-`config set` edits the file and does not talk to a running engine. An engine reads its settings when it starts, so restart `serve` or the app for a change to take effect. If the file is not a valid JSON object the command stops with `<path> is not valid JSON (...); fix it first` instead of overwriting it.
+`config set` edits the file and does not talk to a running engine. An engine reads its settings when it starts, so restart `serve` or the app for a change to take effect. If the file contains invalid JSON or a non-object JSON value, the command stops with `<path> is not valid JSON (...); fix it first` or `<path> is not a JSON object; fix it first` instead of overwriting it.
 
 <Callout type="warn">
 `config get` and `config list` layer `user.json` over `system.json`. An engine key that an older version of `config set` wrote to `user.json` is still shown there, but the engine ignores it unless the key is one of the [user-scope keys](/docs/configuration#user-config). Delete that line from `user.json` to see the value the engine uses.
@@ -295,7 +295,7 @@ risuko create-torrent <path> [options]
 
 The data is hashed on this machine and the torrent is written to the current directory as `<name>.torrent`, unless `--output` says otherwise. It does not talk to an engine unless you pass `--seed`. The desktop app has the same feature in its Create Torrent dialog (see [Creating Torrents](/docs/guides/torrent#creating-torrents)); torrent creation is local to the CLI and the app and is not a JSON-RPC method.
 
-A folder is walked recursively. Symbolic links are skipped, and so are `.DS_Store`, `Thumbs.db` and `desktop.ini`, and the output file itself. The command fails with `there are no files to add` when nothing is left, and with `<path> already exists; pass --force to overwrite it` when the output file exists.
+A folder is walked recursively. Symbolic links are skipped, and so are `.DS_Store`, `Thumbs.db`, `desktop.ini`, `.risuko-parts` entries, and the output file itself. The command fails with `there are no files to add` when nothing is left (or total file size is 0 bytes), and with `<path> already exists; pass --force to overwrite it` when the output file exists.
 
 ### Options
 

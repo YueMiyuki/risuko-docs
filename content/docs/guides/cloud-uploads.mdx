@@ -9,8 +9,7 @@ destination is called a **sink**; you can route files to different sinks via
 succeeds.
 
 <Callout type="warn">
-Cloud upload sinks are currently exposed only through the **desktop app** (Preferences → Cloud Sinks).  
-The CLI and Node.js API do not yet expose sink management.
+Cloud upload sinks are managed through `risuko-core` and the **desktop app** (Preferences → Cloud Sinks). The GPUI desktop form currently exposes quick sink creation (label, endpoint, bucket for S3, username, password), saving/removing sinks, testing saved sinks, and viewing rule/job counts; advanced per-sink fields (`basePath`, `region`, `prefix`, `insecure`, SFTP private keys, FTP `secure`/`port`, `postAction`, `moveTarget`) and upload rules are stored in `upload-sinks`. The CLI and Node.js API do not yet expose sink management.
 </Callout>
 
 ## Supported Protocols
@@ -19,8 +18,8 @@ The CLI and Node.js API do not yet expose sink management.
 |----------|-------|
 | **WebDAV** | Single `PUT` per file with optional Basic auth. Supports skipping TLS verification for self-signed homelab servers. Issues `MKCOL` for missing parent directories. |
 | **S3 (and compatible)** | SigV4 with `UNSIGNED-PAYLOAD`. Files up to 128 MiB use a single `PUT`; larger files use a 3-step multipart upload (Initiate → `UploadPart` × N → Complete) with 64 MiB parts (larger for very big files, to stay under 10,000 parts), four parts in flight at once, and a best-effort `DELETE` to abort orphaned uploads on failure. Tested against AWS S3, MinIO, Backblaze B2 (S3 API), Cloudflare R2, Wasabi, and Garage. Supports both virtual-hosted and path-style addressing. |
-| **SFTP** | SSH File Transfer Protocol via `russh` + `russh-sftp`. Authenticates with the private key first, falling back to the password (PEM-encoded OpenSSH or PKCS#1; RSA keys sign with `rsa-sha2`). Server host keys are pinned on first use (TOFU) and stored in `sftp_known_hosts.json` in the app config directory (falling back to `<OS config dir>/risuko/sftp_known_hosts.json` when no config directory is set); subsequent mismatches are refused, and so is every connection while that file exists but cannot be read, until it is repaired or removed. Files are written to `<name>.part` and renamed when the transfer completes. |
-| **FTP / FTPS** | Plain FTP, implicit FTPS (port `990`), or explicit FTPS (`AUTH TLS` on any other port) via `suppaftp`. Anonymous mode is automatic when no username is supplied. Optional `insecure` flag skips TLS certificate verification. Passive-mode data connections go to the address you connected to rather than the one in the server's reply, which keeps servers behind NAT working. Files are written to `<name>.part` and renamed when the transfer completes. |
+| **SFTP** | SSH File Transfer Protocol via `russh` and an in-tree SFTP wire client (`engine/ftp/sftp_wire.rs`). Authenticates with the private key first, falling back to the password (PEM-encoded OpenSSH or PKCS#1; RSA keys sign with `rsa-sha2`). Server host keys are pinned on first use (TOFU) and stored in `sftp_known_hosts.json` in the app config directory (falling back to `<OS config dir>/risuko/sftp_known_hosts.json` when no config directory is set); subsequent mismatches are refused, and so is every connection while that file exists but cannot be read, until it is repaired or removed. Files are written to `<name>.part` and renamed when the transfer completes. |
+| **FTP / FTPS** | Plain FTP, implicit FTPS (port `990`), or explicit FTPS (`AUTH TLS` on any other port) via an in-tree FTP client (`engine/ftp/client.rs`). Anonymous mode is automatic when no username is supplied. Optional `insecure` flag skips TLS certificate verification. Passive-mode data connections go to the address you connected to rather than the one in the server's reply, which keeps servers behind NAT working. Files are written to `<name>.part` and renamed when the transfer completes. |
 
 ## Sink Configuration
 
@@ -42,7 +41,7 @@ protocol-specific config, a post-upload action, and an optional move target.
 | Field | Required | Description |
 |-------|----------|-------------|
 | `endpoint` | yes | e.g. `https://s3.amazonaws.com` or `http://minio.local:9000` |
-| `region` | no | Used for the SigV4 signing scope. Defaults to `us-east-1` when blank |
+| `region` | no | Used for the SigV4 signing scope. The engine defaults to `us-east-1` when blank (sinks created in the desktop UI set `region: "auto"` and `forcePathStyle: true`) |
 | `bucket` | yes | Bucket name |
 | `accessKeyId` | yes | Access key ID |
 | `secretAccessKey` | yes | Secret access key (persisted in the OS keychain — see [Persistence](#persistence)) |
@@ -94,7 +93,9 @@ moved or deleted out from under active swarms.
 
 When a download finishes, Risuko picks one sink (or none) using this order:
 
-1. **Per-task override** — if the task carries the `upload-sink-id` option.
+1. **Per-task override** — if the task carries the `upload-sink-id` option
+   (internal/core tasks only: `upload-sink-id` is silently stripped from
+   JSON-RPC task options and is not exposed in the desktop Add Task dialog).
    This fails closed: when the referenced sink no longer exists the file is
    not uploaded at all, instead of being rerouted through rules or the default
 2. **First matching rule** — rules are evaluated in array order; the first
@@ -174,7 +175,8 @@ Every sink implements a quick `test()` round-trip:
   blank); a missing directory still passes
 - **FTP** — connect + login + `PWD`
 
-Use the **Test** button in the sink form to verify credentials before saving.
+Use the **Test** button on any saved sink in **Preferences → Cloud Sinks** to
+verify credentials and connectivity.
 
 ## Persistence
 
@@ -190,8 +192,9 @@ no sinks, so a damaged store is never silently lost.
 Secrets (WebDAV / FTP / SFTP passwords, SFTP private keys, S3 secret access
 keys) are stored separately in the OS keychain under the
 `risuko-sinks` service: macOS Keychain, Windows Credential Manager, or Linux
-Secret Service. Each sink id is one keychain entry whose value is a JSON
-object containing only the sensitive fields.
+Secret Service / XDG Secret portal (on sandboxed Linux via `oo7`). Each sink id
+is one keychain entry whose value is a JSON object containing only the
+sensitive fields.
 
 When the OS keychain is unavailable (headless Linux without D-Bus, sandboxed
 environments, etc.) or a keychain write fails, the engine falls back to a durable

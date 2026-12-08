@@ -53,7 +53,7 @@ async function checkApiStatus(): Promise<EndpointCheck> {
           : "unavailable";
 
     return {
-      label: "Settings sync API",
+      label: "Account, sync & share API",
       url: apiUrl,
       status,
       statusCode: response.status,
@@ -68,7 +68,7 @@ async function checkApiStatus(): Promise<EndpointCheck> {
       error instanceof Error ? error.message : "The API check failed.";
 
     return {
-      label: "Settings sync API",
+      label: "Account, sync & share API",
       url: apiUrl,
       status: "unavailable",
       statusCode: null,

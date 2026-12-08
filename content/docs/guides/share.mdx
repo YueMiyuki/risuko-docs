@@ -21,9 +21,9 @@ You can sign in with your email address (Risuko sends a one-time code) or with G
 
 Rendezvous records stop working two minutes after another account first looks them up, and expire after about an hour.
 
-When the two devices can't connect directly, the encrypted transfer falls back through public relay servers run by n0, the team behind iroh. Relays only carry encrypted bytes and cannot read your files. The Transfers list shows whether each transfer runs **Direct P2P** or **Relayed**.
+When the two devices can't connect directly, the encrypted transfer falls back through public relay servers run by n0, the team behind iroh. Relays only carry encrypted bytes and cannot read your files. The Transfers list shows each transfer's path badge: **P2P** (direct), **Relay** (relayed), or **Mixed**.
 
-On Android, a file that the picker returns as a content link is first copied into the app's cache before it is sent. When no selected file can be added, the app asks you to pick files from internal storage.
+On Android, a file that the picker returns as a `content://` URI is first copied into the app's cache before it is sent (up to 2 GiB per file). If a selected file cannot be opened, Risuko shows a toast notice (`Some selected files could not be opened`); folders that cannot map to primary local storage cannot be shared directly.
 
 ## Receiving files
 

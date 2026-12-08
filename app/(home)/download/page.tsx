@@ -38,6 +38,8 @@ const title = "Download Risuko for macOS, Windows, Linux & Android";
 const description =
   "Download the latest Risuko release for macOS, Windows, Linux and Android, or the standalone CLI. Free and open source, with SHA-256 checksums to verify each file.";
 
+export const revalidate = 300;
+
 export const metadata: Metadata = {
   title: { absolute: title },
   description,

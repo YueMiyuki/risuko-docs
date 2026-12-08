@@ -33,7 +33,7 @@ risuko download https://example.com/file.zip \
   --doh-bootstrap 1.1.1.1,1.0.0.1
 ```
 
-The flags switch DoH on for the engine while the command runs and restore the previous settings afterwards, so other downloads in the same engine use it for that time too. To keep DoH on, set the `doh-*` keys, which `config set` writes to `system.json`, and restart a running `risuko serve`, which reads them at startup:
+The flags switch DoH on for the engine over RPC while the command runs and restore the previous settings afterwards, so other downloads in the same engine use it for that time too (note that changing `doh-*` over RPC requires a non-empty `rpc-secret`, plus a public HTTPS endpoint and public bootstrap IPs unless `rpc-allow-any-dir` is enabled). To keep DoH on, set `doh-enable`, `doh-url`, and `doh-bootstrap` (written to `system.json` by `config set`) and restart a running `risuko serve`, which reads them at startup:
 
 ```bash
 risuko config set doh-enable true

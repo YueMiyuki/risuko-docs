@@ -80,15 +80,16 @@ export const privacyContent: LegalContent = {
               The files you download, your task history, and your settings are
               stored locally. Saved credentials (site logins, cloud-upload keys)
               are kept in your operating system's secure keychain — Keychain on
-              macOS, Credential Manager on Windows, Secret Service on Linux.
+              macOS, Credential Manager on Windows, and Secret Service or the
+              XDG Secret portal on Linux.
             </p>
             <p>
               The <strong>Clipboard Watcher</strong>, when enabled, reads your
               clipboard only on your device to spot download links; contents are
-              never sent anywhere and it can be turned off in Settings. If no
-              system keychain is available, secrets fall back to a local config
-              file on your device; current versions of Risuko strip secrets
-              before cloud sync.
+              never sent anywhere and it can be turned off in Settings. On
+              Android or when no system keychain is available, secrets fall back
+              to a local config file on your device; current versions of Risuko
+              strip secrets before cloud sync.
             </p>
           </>
         ),
@@ -208,11 +209,12 @@ export const privacyContent: LegalContent = {
           "The app can check for updates; the tracker list refreshes from public CDNs; the website uses aggregate analytics. None of this is tied to your account.",
         body: (
           <p>
-            If enabled, Risuko checks for updates from <code>risuko.app</code>,
+            When you check for updates, Risuko queries <code>risuko.app</code>,
             sending your app version, operating system, and architecture. The
-            optional BitTorrent tracker list refreshes from public CDNs (GitHub
-            / jsDelivr). Our marketing website uses privacy-friendly, aggregate
-            analytics; the app does not. None of this is linked to any account.
+            optional BitTorrent tracker list refreshes from public CDNs (GitHub,
+            jsDelivr, and <code>cf.trackerslist.com</code>). Our marketing
+            website uses privacy-friendly, aggregate analytics; the app does
+            not. None of this is linked to any account.
           </p>
         ),
       },
@@ -375,11 +377,14 @@ export const privacyContent: LegalContent = {
           <>
             <p>
               你下载的文件、任务历史和设置都存储在本地。已保存的凭据（网站登录、云上传密钥）保存在你操作系统的安全密钥库中——macOS
-              上的钥匙串、Windows 上的凭据管理器、Linux 上的 Secret Service。
+              上的钥匙串、Windows 上的凭据管理器，以及 Linux 上的 Secret Service
+              或 XDG Secret 门户。
             </p>
             <p>
               <strong>剪贴板监视器</strong>
-              启用后，仅在你的设备上读取剪贴板以识别下载链接；内容绝不发送到任何地方，且可在设置中关闭。若系统没有可用的密钥库，密钥会退回到你设备上的本地配置文件；当前版本的
+              启用后，仅在你的设备上读取剪贴板以识别下载链接；内容绝不发送到任何地方，且可在设置中关闭。在
+              Android
+              或系统没有可用的密钥库时，密钥会退回到你设备上的本地配置文件；当前版本的
               Risuko 会在云同步前剥离这些机密。
             </p>
           </>
@@ -487,10 +492,11 @@ export const privacyContent: LegalContent = {
           "应用可检查更新；Tracker 列表从公共 CDN 刷新；网站使用聚合分析。这些都不与你的账户关联。",
         body: (
           <p>
-            若启用，Risuko 会向 <code>risuko.app</code>{" "}
-            检查更新，并发送你的应用版本、操作系统和架构。可选的 BitTorrent
-            Tracker 列表会从公共 CDN（GitHub /
-            jsDelivr）刷新。我们的营销网站使用注重隐私的聚合分析；应用则不使用。以上均不与任何账户关联。
+            当你检查更新时，Risuko 会向 <code>risuko.app</code>{" "}
+            发送你的应用版本、操作系统和架构。可选的 BitTorrent Tracker
+            列表会从公共 CDN（GitHub、jsDelivr 与{" "}
+            <code>cf.trackerslist.com</code>
+            ）刷新。我们的营销网站使用注重隐私的聚合分析；应用则不使用。以上均不与任何账户关联。
           </p>
         ),
       },
@@ -642,11 +648,14 @@ export const privacyContent: LegalContent = {
           <>
             <p>
               你下載的檔案、工作歷史與設定都儲存在本地。已儲存的憑證（網站登入、雲端上傳金鑰）保存在你作業系統的安全金鑰庫中——macOS
-              上的鑰匙圈、Windows 上的認證管理員、Linux 上的 Secret Service。
+              上的鑰匙圈、Windows 上的認證管理員，以及 Linux 上的 Secret Service
+              或 XDG Secret 入口。
             </p>
             <p>
               <strong>剪貼簿監視器</strong>
-              啟用後，僅在你的裝置上讀取剪貼簿以識別下載連結；內容絕不傳送到任何地方，且可在設定中關閉。若系統沒有可用的金鑰庫，機密會退回到你裝置上的本地設定檔；目前版本的
+              啟用後，僅在你的裝置上讀取剪貼簿以識別下載連結；內容絕不傳送到任何地方，且可在設定中關閉。在
+              Android
+              或系統沒有可用的金鑰庫時，機密會退回到你裝置上的本地設定檔；目前版本的
               Risuko 會在雲端同步前移除這些機密。
             </p>
           </>
@@ -754,10 +763,11 @@ export const privacyContent: LegalContent = {
           "應用程式可檢查更新；Tracker 清單從公共 CDN 重新整理；網站使用彙總分析。這些都不與你的帳戶關聯。",
         body: (
           <p>
-            若啟用，Risuko 會向 <code>risuko.app</code>{" "}
-            檢查更新，並傳送你的應用程式版本、作業系統與架構。選用的 BitTorrent
-            Tracker 清單會從公共 CDN（GitHub /
-            jsDelivr）重新整理。我們的行銷網站使用注重隱私的彙總分析；應用程式則不使用。以上均不與任何帳戶關聯。
+            當你檢查更新時，Risuko 會向 <code>risuko.app</code>{" "}
+            傳送你的應用程式版本、作業系統與架構。選用的 BitTorrent Tracker
+            清單會從公共 CDN（GitHub、jsDelivr 與{" "}
+            <code>cf.trackerslist.com</code>
+            ）重新整理。我們的行銷網站使用注重隱私的彙總分析；應用程式則不使用。以上均不與任何帳戶關聯。
           </p>
         ),
       },

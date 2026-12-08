@@ -57,8 +57,8 @@ NAT-PMP port forwarding stay on the local network.
 
 | Field | Used for |
 | --- | --- |
-| **TCP proxy server** / **TCP proxy bypass** | TCP peer connections, HTTP tracker announces, WebSeed requests, eD2K TCP, Direct Connect, Gnutella/G2 |
-| **UDP proxy server** / **UDP proxy bypass** | DHT, UDP trackers, µTP, and eMule Kad. Leave blank to reuse the TCP P2P route |
+| **P2P proxy** / **TCP proxy bypass** | TCP peer connections, HTTP tracker announces, WebSeed requests, eD2K TCP, Direct Connect, Gnutella/G2 (configured in **Preferences -> Advanced -> Proxy**) |
+| **UDP proxy server** / **UDP proxy bypass** (`proxy.p2p.udp`) | DHT, UDP trackers, µTP, and eMule Kad. Leave blank to reuse the TCP P2P route (configured in `user.json` or via RPC; not exposed as inputs in the desktop Preferences UI, and preserved when saving other proxy settings) |
 
 SOCKS5 or SOCKS5H is required for DHT, UDP trackers, µTP, and Kad. An HTTP
 proxy on the P2P profile is used only for TCP P2P connections; it cannot carry
@@ -116,8 +116,9 @@ direct download.
 
 ## Bypass Rules
 
-Enter comma- or newline-separated entries in **Bypass**. Matching is
-case-insensitive. Risuko trims entries, drops invalid values, and collapses
+Enter comma-separated entries in the single-line **Bypass** field in
+Preferences (config files accept comma- or newline-separated entries). Matching
+is case-insensitive. Risuko trims entries, drops invalid values, and collapses
 duplicates when saving. Each profile (HTTP, P2P TCP, P2P UDP) has its own
 bypass list.
 
@@ -166,7 +167,7 @@ risuko download https://example.com/file.zip \
   "jsonrpc": "2.0",
   "id": "1",
   "method": "aria2.addUri",
-  "params": [["https://example.com/file.zip"], {"all-proxy": "socks5h://127.0.0.1:1080"}]
+  "params": ["token:YOUR_SECRET", ["https://example.com/file.zip"], {"all-proxy": "socks5h://127.0.0.1:1080"}]
 }
 ```
 

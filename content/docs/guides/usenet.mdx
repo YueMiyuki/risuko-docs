@@ -36,19 +36,21 @@ Article downloads follow the HTTP proxy profile (`all-proxy`) when the
 
 ### JSON-RPC
 
-`risuko.addNzb` accepts the NZB bytes as standard base64. The second parameter
-is an optional object of non-secret task options.
+`risuko.addNzb` accepts the NZB bytes as standard base64, followed by an
+optional object of non-secret task options. Prepend `"token:<secret>"` as the
+first parameter whenever `rpc-secret` is set (generated automatically on first
+run):
 
 ```bash
 NZB_B64="$(base64 < release.nzb | tr -d '\\n')"
 
 curl -X POST http://127.0.0.1:16800/jsonrpc \
   -H 'Content-Type: application/json' \
-  -d "$(jq -n --arg nzb \"$NZB_B64\" '{
+  -d "$(jq -n --arg nzb "$NZB_B64" --arg token "token:YOUR_SECRET" '{
     jsonrpc: "2.0",
     id: "1",
     method: "risuko.addNzb",
-    params: [$nzb, {
+    params: [$token, $nzb, {
       dir: "/downloads",
       "usenet-profile-id": "primary",
       "usenet-cleanup-mode": "keep-all"
@@ -67,25 +69,31 @@ over RPC.
 
 ## Provider Profiles
 
-Open **Preferences > Usenet** to add a profile. A profile contains one NNTP
-endpoint and these non-secret fields:
+Open **Preferences > Usenet** in the desktop app to add, test, or remove
+profiles. (On Android, **Settings > Usenet** exposes archive safety limits and
+a provider connectivity tester; profiles can be synced from desktop or edited
+in `user.json`.) The desktop Add Profile form sets Name, NNTP host, Port,
+Connection security, Username, and Password (defaulting `enabled: true`,
+`priority: 0`, and `maxConnections: 8`); edit `usenet-profiles` in `user.json`
+to adjust priority, enabled state, or custom per-profile connection limits
+(`1`–`128`):
 
 | Field | Description |
 |-------|-------------|
 | Name | Label shown in the provider list |
 | NNTP host and port | The provider endpoint; common ports are `563` for implicit TLS and `119` for STARTTLS |
 | Connection security | `Implicit TLS`, `STARTTLS`, or `Plain NNTP` |
-| Authentication | Username and password, or anonymous access |
-| Enabled | Disabled profiles stay in settings but are not used |
-| Priority | Lower numbers are tried first; equal priorities share work |
-| Maximum connections | Per-profile connection cap, from 1 to 128 in the app. Articles are fetched over several connections to the provider in parallel, up to this cap, and each connection pipelines up to 3 article requests. A missing article fails only that article |
+| Authentication | Username and password (leave blank for anonymous access) |
+| Enabled | Disabled profiles stay in settings but are not used (`user.json`) |
+| Priority | Lower numbers are tried first; equal priorities share work (`user.json`) |
+| Maximum connections | Per-profile connection cap (`1`–`128`; defaults to `8` when added in desktop Preferences). Articles are fetched over several connections to the provider in parallel, up to this cap, and each connection pipelines up to 3 article requests. A missing article fails only that article |
 
 Risuko validates TLS certificates and hostnames against the bundled Mozilla
 root certificates plus the certificates your operating system trusts. STARTTLS
 begins as a plain NNTP connection, issues `STARTTLS`, and then performs the
-certificate-validated TLS handshake. Plain NNTP is disabled unless
-you explicitly acknowledge the warning for that profile. Plain connections do
-not protect credentials or article data.
+certificate-validated TLS handshake. Plain NNTP requires `allowPlain: true` in
+the profile (selecting **Plain NNTP** in desktop Preferences sets it
+automatically; plain connections do not protect credentials or article data).
 
 When several profiles are enabled, Risuko keeps the priority order and retries
 recoverable connection failures on another profile. Temporary server faults
@@ -119,9 +127,9 @@ file even when some source articles were unavailable, so the task reaches 100
 percent only after the repaired outputs have been verified.
 
 A download that finishes with a caveat carries a `usenetWarning` code in its
-status, and the task details show it as a warning. The codes are
-`par2-unverified` and `cleanup-incomplete`; the sections below say when each
-appears.
+engine/RPC status (`par2-unverified` or `cleanup-incomplete`; not currently
+rendered in the desktop or Android task details UI). The sections below say
+when each code appears.
 
 Before a file is extended to the size its post declares, Risuko checks the free
 space of the destination and fails the task with
@@ -206,10 +214,12 @@ active-time limit.
 | Free-space reserve | 10 GiB | 2 GiB |
 | Active processing time | 6 hours | 2 hours |
 
-You can set global limits under **Preferences > Usenet > Archive safety**. A
-per-task `usenet-archive-limits` object can override selected values through
-`risuko.addNzb`. Overrides are bounded to a finite four-times range of the
-platform default; there is no unlimited override or unsafe-archive bypass.
+Global limits can be edited under **Settings > Usenet > Archive safety** on
+Android, or via `usenet-archive-limits` in `user.json` (or `risuko config set`)
+on desktop. A per-task `usenet-archive-limits` object can override selected
+values through `risuko.addNzb`. Overrides are bounded to a finite four-times
+range of the platform default; there is no unlimited override or unsafe-archive
+bypass.
 
 The current Add Task form uses the global archive policy. It does not expose
 per-task Usenet archive controls yet.
@@ -232,10 +242,13 @@ these global or per-task modes:
 | `delete-par2` | Delete PAR2 files; keep archive volumes |
 
 The retired aliases `delete-par2-and-volumes` and `delete-par2-and-archives`
-are treated as `delete-par2`. Risuko never deletes the task manifest or resume
-sidecars as part of cleanup. On a read-only destination, a cleanup failure does
-not turn an otherwise verified download into a retryable transfer failure; the
-task finishes with the `cleanup-incomplete` warning instead.
+are treated as `delete-par2`. (To enable PAR2 cleanup globally on desktop, set
+`"usenet-cleanup-mode": "delete-par2"` in `user.json` or via `risuko config set`
+— the GPUI Preferences dropdown currently writes `"par2"`, which falls back to
+`keep-all`.) Risuko never deletes the task manifest or resume sidecars as part
+of cleanup. On a read-only destination, a cleanup failure does not turn an
+otherwise verified download into a retryable transfer failure; the task
+finishes with the `cleanup-incomplete` warning instead.
 
 ## Cloud Sync and Secrets
 
@@ -243,8 +256,10 @@ The `usenet` sync category contains provider metadata, archive limits, the
 cleanup default, the NZB body timeout, and the `usenet-limits-adjusted` marker.
 Profiles merge by stable profile ID. A profile changed on this device since the
 last sync is kept, and when sync cannot tell what changed, the newer `updatedAt`
-wins. Deletion tombstones are retained so a removed profile does not reappear on
-another device.
+wins. Cloud sync honors `deletedAt` deletion tombstones when present (note that
+removing a profile in the GPUI desktop UI removes the entry directly without
+recording a tombstone, so a previously synced profile can be restored on the
+next sync unless removed from synced state).
 
 The sync payload never contains usernames, passwords, archive passwords,
 provider health or cooldown state, task-specific overrides, article IDs, or

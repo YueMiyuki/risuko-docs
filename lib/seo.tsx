@@ -6,7 +6,7 @@ export const repoUrl = `https://github.com/${gitConfig.user}/${gitConfig.repo}`;
 const authorUrl = `https://github.com/${gitConfig.user}`;
 
 export const summary =
-  "Risuko is a free, open-source (MIT) download manager built in Rust. It downloads HTTP, BitTorrent, Usenet, ED2K, HLS and FTP links from one queue, as a desktop app, a command-line tool or a Node.js library.";
+  "Risuko is a free, open-source (MIT) download manager built in Rust. It downloads HTTP, BitTorrent, Usenet, ED2K, HLS and FTP links from one queue, as a desktop app, an Android app, a command-line tool or a Node.js library.";
 
 const ids = {
   website: `${siteUrl}/#website`,
@@ -72,7 +72,7 @@ function software(release: Release | null, downloadUrl: string | string[]) {
     image: absolute("/icon.svg"),
     screenshot: absolute("/showcases/app-tasks.png"),
     featureList: [
-      "HTTP/HTTPS, BitTorrent v1 and v2, magnet links, ED2K, Usenet/NZB, M3U8/HLS and FTP/FTPS/SFTP downloads in one queue",
+      "HTTP/HTTPS, BitTorrent v1 and v2, magnet links, ED2K, Usenet/NZB, M3U8/HLS, FTP/FTPS/SFTP, ADC, Gnutella/G2, Metalink and yt-dlp media downloads in one queue",
       "aria2-compatible JSON-RPC server",
       "Command-line interface with a headless server mode",
       "Node.js library (@risuko/risuko-js)",

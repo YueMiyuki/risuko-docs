@@ -9,15 +9,17 @@ or the Node.js package unless noted below.
 
 ## Scheduled Starts
 
-Waiting or paused non-torrent tasks can be scheduled from the task action menu's
-**Schedule** dialog (there is no Time field in the Add Task dialog). When
-scheduled, Risuko stores the Unix timestamp in the task option
-`risuko-start-at`, sets the task status to `scheduled`, and keeps it out of the
-active worker queue until the time arrives.
+Waiting or paused non-torrent tasks can be scheduled from the task row's
+**Schedule** action (clock button), which lets you choose a delay in minutes
+(`15m`, `30m`, `1h`, `3h`, or a custom value — there is no time field in the Add
+Task dialog). Scheduling sets the task's `startAt` timestamp and moves its
+status to `scheduled`, keeping it out of the active worker queue until the time
+arrives. (At task creation, a Unix timestamp can also be passed via the
+`risuko-start-at` task option.)
 
 - Torrent and magnet tasks are not schedulable.
 - Scheduled tasks appear in the **Scheduled** list and can be rescheduled from
-  the task action menu.
+  the task row actions.
 - **Start Now** clears `startAt` and moves the task back to `waiting`.
 - If Risuko notices a due task within 5 minutes of its start time, it starts
   it. If the task is more than 5 minutes overdue when Risuko checks (for
@@ -31,9 +33,9 @@ apps rather than the JSON-RPC surface.
 
 ## Queue Ordering
 
-In the All, Active, Waiting, and Scheduled lists (when default sorting is active
-and no text/tag filter is applied), click a task row's reorder grip to move it
-up one slot, or Shift-click the grip to move it down one slot.
+When default sorting is active and no search or tag filter is applied, click a
+task row's reorder grip to move it up one slot, or Shift-click the grip to move
+it down one slot.
 
 Each reorder action calls `RisukoCore::reorder_tasks` with the moved GID,
 target GID, and placement side.
@@ -66,8 +68,8 @@ The relevant user config keys are:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `clipboard-watch` | `true` on desktop | Enable the monitor |
-| `clipboard-watch-extensions` | Archive, installer, media, document, `.m3u8`, `.torrent`, `.nzb`, `.meta4`, and `.metalink` extensions | Allowed HTTP(S) file extensions |
-| `clipboard-watch-notice-seen` | `false` on desktop | Local flag for the one-time notice |
+| `clipboard-watch-extensions` | Archive, installer, media, document, `.torrent`, `.meta4`, and `.metalink` extensions (`.m3u8` and `.nzb` are included only in the empty-list fallback) | Allowed HTTP(S) file extensions |
+| `clipboard-watch-notice-seen` | `false` on desktop | Persisted config flag (not currently shown in the GPUI desktop UI) |
 
 ## Create Torrent
 
@@ -99,40 +101,47 @@ The Add Task dialog has a **Mirrors** tab next to **Links**. Enter the URLs of
 one file, one per line. Risuko creates a single task with the first URL as the
 primary link and downloads the file's pieces from all mirrors at once.
 
-- Only plain `http://` and `https://` file links are accepted. Case-insensitive
-  duplicates are dropped. Any link that is not `http(s)` or whose path ends in
-  `.m3u8`, `.m3u`, or `.nzb` is rejected and cannot be submitted until removed.
+- Only plain `http://` and `https://` file links are accepted. Duplicate URLs
+  are dropped (scheme and host are compared case-insensitively while path and
+  query remain case-sensitive for valid URLs). Any link that is not `http(s)` or
+  whose path ends in `.m3u8`, `.m3u`, or `.nzb` is rejected and cannot be
+  submitted until removed.
 - By default Risuko measures each mirror's speed and gives faster mirrors more of
   the connections. A mirror that fails or slows down hands its pieces to the
-  others, and the last pieces go to the fastest mirror. With **Mirror selection**
-  set to **In order** (**Preferences > Advanced**), mirrors are used in the
-  order listed instead.
+  others, and the last pieces go to the fastest mirror. Setting `uri-selector`
+  to `"inorder"` in `system.json` (or via `risuko config set uri-selector inorder`)
+  uses mirrors in the order listed instead.
 - A task's Authorization header goes only to mirrors with the same scheme, host,
-  and port as the first link. **Send login to all HTTPS mirrors** in the same
-  settings section also sends it to every other HTTPS mirror.
-- The Edit dialog lists a task's mirrors and lets you add or remove them.
+  and port as the first link. Setting `send-auth-to-all-mirrors` to `true` in
+  `system.json` (or via `risuko config set`) also sends it to every other HTTPS
+  mirror.
+- Mirrors can be added or removed per item in the **Add Task** dialog; the
+  **Edit Task** dialog edits only the primary URI.
 
-When a task has two or more mirrors, selecting its row opens a panel with one
-line per mirror: the host (plus the path when two mirrors share a host), the
-bytes it has delivered, and its share of the file. While the task is active, a
-mirror shows its current speed and connection count, **Not in use** when it has
-no connections, or **Failing** after repeated errors.
+When a single-file task has two or more mirrors, selecting its row opens a
+panel listing up to 6 mirrors with their truncated URI and current status
+(`used`, `waiting`, etc.). Detailed per-mirror byte totals, speeds, and
+connection counts are exposed through JSON-RPC (`tellStatus` `mirrors` and
+`getServers`) and the Node.js API.
 
 ## Task Rows
 
-BitTorrent and eD2K rows show an upload speed next to the download speed. A
-finished eD2K download goes on to seed under the same keep-seeding, seed-ratio,
-and seed-time settings as BitTorrent, and its row shows **Seeding**. The
-**Share files over ED2K** switch in **Preferences > Advanced** (on by default,
-applied when the engine restarts) controls eD2K uploading.
+BitTorrent rows always show an upload speed next to the download speed, and
+eD2K rows show an upload speed while uploading. A finished eD2K download goes
+on to seed in the engine under the same `keep-seeding`, `seed-ratio`, and
+`seed-time` settings as BitTorrent (in the GPUI desktop UI, the seeding
+indicator and Stop Seeding button currently apply to BitTorrent tasks).
+eD2K uploading is controlled by the `ed2k-enable-upload` config key in
+`system.json` (on by default, applied when the engine restarts).
 
 The sidebar counts and the open list refresh when the engine adds or removes
 tasks, for example a task added over RPC or from the command line. The engine
 sends at most one such signal per second.
 
-**Preferences > Basic** has a **BitTorrent upload limit**. It caps BitTorrent
-uploads in addition to the overall upload limit, the lower of the two applies,
-and 0 means no separate cap.
+**Preferences > Basic** sets the overall download and upload speed limits. To
+set a separate BitTorrent upload cap (`bt-upload-rate-limit`), edit `system.json`
+or run `risuko config set bt-upload-rate-limit <bytes-or-rate>` (the lower of
+the two limits applies, and `0` means no separate cap).
 
 ## Download Stats
 
@@ -164,8 +173,10 @@ in-app downloading/installing, and relaunching are not yet implemented in the
 GPUI desktop app — download new releases from the [download page](/download) or
 GitHub Releases.
 
-Installs managed by a package manager (`.deb` and `.rpm` packages, Flatpak) do
-not offer in-app update checks: the package manager provides new versions.
+Installs managed by a package manager (`.deb` and `.rpm` packages, Flatpak)
+disable in-app update checks: the app and tray menus hide **Check for Updates**
+and the updater returns no update (the **Check Updates** button in **About**
+reports up to date). New versions come from your package manager.
 
 `auto-check-update` defaults to `false` on every platform. The first-launch
 legal gate is recorded with `legal-accepted`; this flag is local to the device
@@ -173,49 +184,54 @@ and is excluded from cloud sync.
 
 ## Editing a Task
 
-The task action menu includes **Edit…** for active, waiting, paused, scheduled,
-seeding, and errored tasks. Finished tasks cannot be edited.
+Task row hover actions include an **Edit** button (pencil icon) for active,
+waiting, and paused tasks. Scheduled, errored, completed, and removed tasks do
+not show the Edit button.
 
-- Non-torrent tasks can change the filename, save directory, connection count,
-  per-task speed limit, URIs/mirrors, and HTTP network fields (proxy, user
-  agent, referer, cookie, authorization). Changing the primary URI, directory,
-  or filename restarts the worker after relocating any `.part` file when
-  possible.
-- Torrent tasks can append trackers and change network options, but not URIs,
-  the save path, or the filename.
-- The dialog calls the engine `updateTask` API. See
+- Non-torrent tasks have three tabs: **General** (filename `out` and save
+  directory `dir`), **Sources** (single primary URI), and **Network** (download
+  limit, upload limit, and split/connection count). Changing the primary URI,
+  directory, or filename restarts the worker after relocating any `.part` file
+  when possible.
+- Torrent tasks have three tabs: **Trackers** (append trackers), **Network**
+  (download limit, upload limit, split), and **Seeding** (`seed-ratio` and
+  `seed-time`), without changing URIs, save path, or filename.
+- Saving invokes `change_task_option` for limits/split/seeding and
+  `update_task` for `out`, `dir`, `uris`, and `trackers`. See
   [updateTask](/docs/node-api/tasks#updatetask).
 
 ## Restarting a Task
 
-**Restart Task** appears on failed, removed, and completed tasks and calls
-`restart_task` directly in place, keeping cookies, user agent, referer, proxy,
-speed limits, mirrors, and a torrent's file selection. A removed torrent
-restarts from its magnet link, saved metadata, or info hash. If none of those is
-left, or a removed Usenet task no longer has its article list, Restart reports
-that the torrent or NZB has to be added again.
+Failed (`error`) and removed (`removed`) tasks can be restarted directly in
+place via `restart_task`, keeping cookies, user agent, referer, proxy, speed
+limits, mirrors, and a torrent's file selection. Completed tasks cannot be
+restarted in place — the engine rejects restarting a `complete` task (add the
+task again to download another copy). A removed torrent restarts from its magnet
+link, saved metadata, or info hash. If none of those is left, or a removed
+Usenet task no longer has its article list, Restart reports that the torrent or
+NZB has to be added again.
 
 ## RPC Server Settings
 
-The **RPC** section of **Preferences > Advanced** controls where the engine's
-JSON-RPC server listens and what remote clients may do.
+The **RPC** section of **Preferences > Advanced** controls the engine's
+JSON-RPC listen port, secret, PeerBanHelper listener, and path restrictions.
 
-- **Server Address** is **This device only** (`127.0.0.1`, the default) or
-  **All network interfaces** (`0.0.0.0`, IPv4 only). It is stored as the user
-  option `rpc-host`, and saving a change restarts the engine. With all
-  interfaces selected, other devices on the network can reach the RPC port and,
-  when it is enabled, the PeerBanHelper port, and anyone who knows the secret can
-  add and control downloads. A remote client has to use the computer's IP
-  address, because a request addressed by a host name other than `localhost` or
-  the configured address is refused by the `Host` check.
 - **RPC Listen Port** and **RPC Secret** set the port and the token that clients
-  must send.
+  must send, with a random secret generator and one-click **Copy RPC URL**.
+- **Bind address (`rpc-host`)** defaults to `127.0.0.1` (this device only) and
+  is configured in `user.json` or via `risuko config set rpc-host 0.0.0.0`
+  (applied when the engine restarts). With `0.0.0.0` (IPv4 only), other devices
+  on the network can reach the RPC port and, when enabled, the PeerBanHelper
+  port, and anyone who knows the secret can add and control downloads. A remote
+  client has to use the computer's IP address, because a request addressed by a
+  host name other than `localhost` or the configured address is refused by the
+  `Host` check.
 - **Let RPC clients use any local path** (`rpc-allow-any-dir`) is off by default.
   While it is off, a task added over RPC can only be saved in the download folder
   or its subfolders and in your category and routing folders. RPC clients also
   cannot change those folder settings, or make the app read a cookie, netrc, or
-  SSH key file. The switch cannot be changed over RPC. Neither it nor the server
-  address is included in cloud sync.
+  SSH key file. The switch cannot be changed over RPC. Neither it nor `rpc-host`
+  is included in cloud sync.
 
 ## Android Notes
 
