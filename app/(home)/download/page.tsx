@@ -57,7 +57,7 @@ const HINTS: Partial<Record<PlatformId, string>> = {
   windows:
     "The installer sets Risuko up for your account only. The portable build runs without installing.",
   linux:
-    "The AppImage runs on most distributions. For system-wide .deb or .rpm installs, use the APT (dl.risuko.app/apt) or DNF (dl.risuko.app/rpm) repositories, or install via Flatpak.",
+    "The AppImage runs on most distributions. For system-wide .deb or .rpm installs, use the APT (dl.risuko.app/apt) or DNF (dl.risuko.app/rpm) repositories, install risuko-bin from the AUR on Arch Linux, or install via Flatpak.",
   android: "Most phones and tablets need arm64-v8a.",
   cli: "Unpack the archive and put the risuko binary on your PATH.",
 };

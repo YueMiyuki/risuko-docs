@@ -1,6 +1,6 @@
 ---
 title: Installation
-description: "Install the Risuko desktop app, CLI or Node.js bindings on macOS, Windows, Linux and Android via Homebrew, npm, APT/DNF, Flatpak or standalone binaries."
+description: "Install the Risuko desktop app, CLI or Node.js bindings on macOS, Windows, Linux and Android via Homebrew, npm, APT/DNF, the AUR, Flatpak or standalone binaries."
 ---
 
 Risuko distributes platform-specific binaries via npm. No Rust toolchain or native compilation is needed at install time.
@@ -26,7 +26,7 @@ This installs the `risuko` binary. Verify it works:
 risuko --version
 ```
 
-On Debian, Ubuntu and Fedora you can also install the `risuko-cli` package from the [APT and DNF repositories](#linux-apt-and-dnf). There the command is `risuko-cli`, because `risuko` belongs to the desktop app.
+On Debian, Ubuntu and Fedora you can also install the `risuko-cli` package from the [APT and DNF repositories](#linux-apt-and-dnf), and on Arch Linux the `risuko-cli-bin` package from the [AUR](#linux-aur). There the command is `risuko-cli`, because `risuko` belongs to the desktop app.
 
 ### Supported Platforms
 
@@ -87,7 +87,7 @@ every build from a Cloudflare mirror, or from [GitHub Releases](https://github.c
 
 - **macOS**: `.dmg` (Intel and Apple Silicon), macOS 10.15 or later; see [macOS: first launch](#macos-first-launch)
 - **macOS (Homebrew)**: `brew install --cask yuemiyuki/risuko/risuko-app`
-- **Linux**: `.AppImage` (x64 and arm64) from the download page or GitHub Releases; for `.deb` and `.rpm` packages use the [APT and DNF repositories](#linux-apt-and-dnf) (`dl.risuko.app/apt` and `dl.risuko.app/rpm`) on Debian, Ubuntu and Fedora; or install via [Flatpak](#linux-flatpak)
+- **Linux**: `.AppImage` (x64 and arm64) from the download page or GitHub Releases; for `.deb` and `.rpm` packages use the [APT and DNF repositories](#linux-apt-and-dnf) (`dl.risuko.app/apt` and `dl.risuko.app/rpm`) on Debian, Ubuntu and Fedora; `risuko-bin` from the [AUR](#linux-aur) on Arch Linux; or install via [Flatpak](#linux-flatpak)
 - **Windows** (x64 and x86): `.setup.exe` (NSIS installer, per-user) or `.portable.exe` (no install)
 - **Android**: `.apk` (one build per ABI: arm64-v8a, armeabi-v7a, x86_64 and x86), Android 7.0 or later
 
@@ -137,6 +137,17 @@ sudo dnf install risuko-cli    # CLI, runs as risuko-cli
 ```
 
 These installs update through `apt` or `dnf`. In-app update checks are disabled for `.deb` and `.rpm` installs (the app and tray menus hide **Check for Updates**, and the updater returns no update). Older versions stay in the repositories, so you can roll back with `sudo apt install risuko=<version>` or `sudo dnf downgrade risuko`.
+
+### Linux: AUR
+
+On Arch Linux, the AUR has [`risuko-bin`](https://aur.archlinux.org/packages/risuko-bin) for the desktop app and [`risuko-cli-bin`](https://aur.archlinux.org/packages/risuko-cli-bin) for the CLI, both for x64 and arm64. They repackage the `.deb` files from the APT repository. Install them with an AUR helper such as `yay` or `paru`:
+
+```bash
+yay -S risuko-bin        # desktop app
+yay -S risuko-cli-bin    # CLI, runs as risuko-cli
+```
+
+Updates come through your AUR helper, so in-app update checks are disabled here too.
 
 ### Linux: Flatpak
 
