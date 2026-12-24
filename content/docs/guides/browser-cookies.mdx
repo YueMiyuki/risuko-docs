@@ -15,14 +15,19 @@ When Risuko receives a response that carries Cloudflare headers (`cf-ray`,
 it raises [error code 315](/docs/reference/error-codes) and shows the
 **Cloudflare protection blocked the download** dialog.
 
-The modal shows the blocked host and URL with three actions:
+The modal shows the task name and blocked host, a browser picker, a User-Agent
+field with **Detect from browser**, and these actions:
 
 1. **Open in browser** — opens the blocked URL in your browser so you can solve
    the challenge
-2. **I've solved it, retry** — re-queues the download using stored host cookies
-   (after importing fresh cookies from **Preferences → Advanced → Cookies** if
-   needed)
-3. **Cancel** — dismisses the dialog without retrying
+2. **Preview cookies** — reads the selected browser's cookies for the URL
+   without saving them
+3. **I've solved it, retry** — replaces **Preview cookies** after a preview;
+   saves the browser's cookies for the host and retries the download with them
+   and the User-Agent in the field
+4. **Cancel** — dismisses the dialog without retrying. With **Don't ask again
+   for this domain** checked, the dialog stays closed for that host until
+   Risuko restarts
 
 Cookies are stored per-host in `browser_cookies.json` inside the app config
 directory and are automatically applied to future downloads from the same host
@@ -58,10 +63,10 @@ cookie import is not supported on Android.
 
 ## Managing Saved Cookies
 
-**Preferences → Advanced → Cookies** provides one-click browser cookie import
-from an installed browser into `browser_cookies.json`. Programmatic inspection
-and cleanup (`list_cookie_entries`, `delete_cookie_entry`, and
-`clear_cookie_entries`) are exposed on `RisukoCore`.
+**Preferences → Advanced** has a **Cookies** field for the path of a Netscape
+`cookies.txt` file, and **Saved domain credentials** lists the entries in
+`browser_cookies.json`, with **Delete** for each and **Clear all**. Browser
+cookies are imported from the **Add Task** dialog or the Cloudflare dialog.
 
 Entries are evicted automatically when the store exceeds 200 hosts
 (oldest-last-used first), and a saved entry that triggers another Cloudflare
@@ -71,22 +76,22 @@ cookies.
 ## Retrying a Blocked Download
 
 The Cloudflare modal opens automatically whenever a task fails with error code
-315, offering **Cancel**, **Open in browser**, and **I've solved it, retry**.
-If you cancel it, restarting the task re-opens the modal if another 315 error
-occurs.
+315. If you cancel it, restarting the task re-opens the modal if another 315
+error occurs, unless **Don't ask again for this domain** was checked.
 
-Clicking **I've solved it, retry** calls `retry_with_cookies`, dropping the
-task's own `Cookie` option in favour of stored host cookies and restarting the
-task. Because `cf_clearance` is bound to the browser's User-Agent, make sure
-the imported entry matches the browser used to solve the challenge.
+Clicking **I've solved it, retry** saves the selected browser's cookies for the
+host, then calls `retry_with_cookies`, dropping the task's own `Cookie` option
+in favor of stored host cookies and restarting the task. Because
+`cf_clearance` is bound to the browser's User-Agent, pick the browser used to
+solve the challenge and use its User-Agent.
 
 ## Importing While Adding a Task
 
-The GPUI **Add Task** dialog includes a plain **Cookie** input field, and
+The **Add Task** dialog has a **Cookie** field under **Advanced Options**, and
 pasting a `curl` command auto-fills the `Cookie`, `User-Agent`, `Referer`, and
-other headers automatically. It does not currently have an **Import from
-browser** button — use **Preferences → Advanced → Cookies** to import from an
-installed browser into the shared host store.
+other headers. **Import from browser** above the field saves the chosen
+browser's cookies for the first HTTP(S) link into the shared host store and
+fills an empty User-Agent field; it does not fill the Cookie field.
 
 ## Programmatic Access
 
@@ -110,7 +115,9 @@ clients use any local path**) is off (the default). The `load-cookies` option (a
 Netscape `cookies.txt`) and the `cookies` option used by media tasks are refused
 with an error, and RPC-submitted tasks are stamped untrusted so saved entries in
 `browser_cookies.json` are withheld. `rpc-allow-any-dir` cannot be changed over
-RPC. A literal cookie string in the `cookie` option is not affected.
+RPC. A literal cookie string in the `cookie` option is not affected. Websites
+that call an RPC server without a secret (**Allow any website to access local
+RPC**) are restricted this way even when `rpc-allow-any-dir` is on.
 
 ## Notes
 

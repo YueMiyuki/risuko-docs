@@ -18,21 +18,21 @@ API — see [Programmatic Access](#programmatic-access) below.
 
 | Category | What it checks |
 |----------|----------------|
-| `general` | Engine running state, uptime, app version (`engine-status`), and configured RPC host and port (`rpc-endpoint`) |
-| `network` | HTTP proxy configuration (`http-proxy`, reachability probed when slow probes are enabled), direct internet connectivity (`internet`, slow probe), and ED2K Kad state and routing contact count (`kad`) |
-| `bittorrent` | Active BitTorrent listen port and DHT node count (`bt-listen`, skipped when BitTorrent is inactive), and active tracker URL count (`bt-trackers`) |
-| `disk` | Download directory existence and available free space (`download-dir`, warns below 2 GiB free) |
+| `general` | Engine running state and uptime (`engine-running`), app version (`app-version`), configured RPC host and port (`rpc-endpoint`), and RPC protection (`rpc-secret`, warns when the secret is empty and `rpc-host` is not loopback or `rpc-allow-origin-all` is on) |
+| `network` | BitTorrent and DHT listen ports (`listen-port`, `dht-listen-port`), IPv6 listener (`ipv6`), ED2K Kad state and routing contact count (`ed2k-kad`), and the HTTP and P2P proxies (`proxy`, `p2p-proxy`, plus `p2p-udp-proxy` when the UDP setting differs; reachability probed when slow probes are enabled) |
+| `bittorrent` | Encryption policy (`encryption-policy`), port forwarding (`upnp`), Local Service Discovery (`lsd`), listen port and loaded torrents (`bt-session`), DHT node count (`dht`), peer limits (`bt-tuning`), and active trackers (`trackers`, probed when slow probes are enabled). `bt-session` and `dht` appear only once the BitTorrent session has started |
+| `disk` | Download directory exists, is writable and has free space (`download-dir`, warns below 5 GiB or 10% free, fails below 1 GiB or 5% free), file allocation mode (`file-allocation`), and recent or favorite folders that are missing or not writable (`recent-dir-<n>`) |
 | `system` | Keychain vault status vs. file fallback (`vault`), auto-launch state (`autostart`, when supplied by the host), and OS sleep-inhibitor activity (`sleep-inhibit`) |
-| `config` | Whether `rpc-secret` is set (`rpc-secret`, warns when empty) and whether `rpc-allow-any-dir` is enabled (`rpc-path-confinement`, warns when RPC clients can write to any local path) |
-| `logs` | Log directory file count and total size (`log-files`) |
-| `tools` | External helper presence in `PATH`: `yt-dlp` and `ffmpeg` (report `skipped` when not installed, since they are optional for media/M3U8). Omitted on Android |
+| `config` | Whether startup-only settings changed since the engine started (`startup-key-drift`, warns until a restart) and whether `rpc-allow-any-dir` is enabled (`rpc-path-confinement`, warns when RPC clients can write to any local path) |
+| `logs` | Log directory (`log-dir`), and the size, error count and warning count of the newest log file (`log-file`, warns on any error or more than 5 warnings in its last 1 MiB) |
+| `tools` | External helpers in `PATH`: `yt-dlp` (fails when not found) and `ffmpeg` (warns when not found). Omitted on Android |
 
 Each individual check returns one of:
 
 - `ok` — Healthy
-- `warn` — Working but suboptimal (e.g. low disk space or empty `rpc-secret`)
-- `fail` — Broken (e.g. engine stopped, download directory missing, or HTTP proxy unreachable during a slow probe)
-- `skipped` — Not run (slow probe disabled, feature inactive such as BitTorrent, or optional tool `yt-dlp` / `ffmpeg` not on `PATH`)
+- `warn` — Working but suboptimal (e.g. low disk space or `ffmpeg` not on `PATH`)
+- `fail` — Broken (e.g. engine stopped, download directory missing, `yt-dlp` not on `PATH`, or a proxy unreachable during a slow probe)
+- `skipped` — Not run or not applicable (slow probe disabled, or a feature inactive or turned off, such as BitTorrent before its session starts)
 
 The category status is the worst of its checks; the overall status is the
 worst across categories. Severity order is `fail` > `warn` > `skipped` >
@@ -112,14 +112,15 @@ interface HealthReport {
 ## When to Run Slow Probes
 
 Slow probes are skipped by default so the panel stays snappy. Enabling slow
-probes (**Run all checks** in the UI, or `slow_probes: true` in code) runs two
-network probes, each issuing `GET https://www.cloudflare.com/cdn-cgi/trace`
-with a 4 s timeout:
+probes (**Run all checks** in the UI, or `slow_probes: true` in code) runs these
+network probes:
 
-- **HTTP proxy reachability** (`http-proxy`): sent through `all-proxy` when an
-  HTTP proxy is configured.
-- **Direct internet connectivity** (`internet`): sent directly without a proxy.
+- **Proxy reachability** (`proxy`, `p2p-proxy`, `p2p-udp-proxy`): a
+  `HEAD https://www.cloudflare.com/cdn-cgi/trace` request through each
+  configured proxy, with a 4 s timeout.
+- **Tracker reachability** (`trackers`): a `HEAD` request to up to 50 active
+  HTTP(S) trackers, through the P2P proxy if one is set, with a 3 s timeout.
+  UDP and WebSocket trackers are skipped.
 
-There are no separate P2P proxy or BitTorrent tracker reachability probes.
-Re-run with `slow_probes: true` when you suspect outbound HTTP or proxy
-connectivity is the issue.
+Re-run with `slow_probes: true` when you suspect proxy or tracker connectivity
+is the issue.

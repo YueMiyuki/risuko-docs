@@ -82,6 +82,7 @@ Built on [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/main/crates/risu
 
 - Magnet link resolution (session fast-path for already-managed torrents, then tracker + DHT). Accepts both `xt=urn:btih:` (v1) and `xt=urn:btmh:` (v2 multihash) URNs; hybrid magnets carry both. `x.pe` peers (addresses or host names) are dialled directly, `ws=` web seeds are kept for public torrents, and BEP-53 `so=` seeds the file selection
 - File selection via aria2-style `select-file` (1-based, padding files not counted), changeable on a running torrent; bytes of deselected files that share a piece with selected ones go to part files under `.risuko-parts/<info-hash>/`
+- A torrent that would write into a file another listed torrent uses for different content is refused (error `504`)
 - `.torrent` file parsing via the bundled bencode decoder; supports v1, pure-v2, and hybrid metainfo (BEP 52 `meta version=2` with `file tree` and `piece layers`)
 - BEP-19 WebSeeds from top-level `url-list` metadata (or `ws=` in a magnet link): HTTP(S) mirrors are used to fetch missing pieces with validated byte ranges and piece hashes, alongside peer transfers. For multi-file torrents, `<torrent_name>/<file_path>` is appended to the base URL whether or not it ends in `/`; private torrents do not use WebSeeds
 - WebSeed requests, and the at most three redirects they may follow, must stay on public addresses: loopback, private, link-local, multicast, carrier-grade-NAT, IPv4-mapped IPv6, NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), 6to4 (`2002::/16`), Teredo (`2001::/32`), and benchmarking (`2001:2::/48`) addresses are refused, and so are internal host names (`localhost`, names ending in `.local`, `.lan`, `.internal`, `.localdomain` or `.home.arpa`, and names without a dot). Through a `socks5://` proxy the target is resolved locally and checked before it is handed to the proxy
@@ -101,8 +102,8 @@ Built on [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/main/crates/risu
 - Rarest-first piece selection with endgame mode; SHA-1 (v1) or SHA-256 Merkle root (v2) verification off the async runtime
 - HTTP/HTTPS (BEP-23 compact) and UDP (BEP-15) trackers. Public torrents announce to every tracker in every tier concurrently, so user and extra trackers are on equal footing; private torrents keep BEP-12 per-tier failover. Also BEP-7 per-family IPv4/IPv6 announces merged into one peer list and BEP-41 URL data (path and query, e.g. passkeys) on UDP announces
 - Tracker destination filter: an HTTP tracker URL whose path ends in `/announce` may point anywhere, including the local network, but its redirects (at most three) must also end in `/announce`; a tracker URL with any other path is contacted only on public addresses, the same address rule as for WebSeeds. A tracker can hand out loopback peers only when the tracker itself is on loopback, magnet `x.pe` hints never dial loopback, and a peer learned through PEX or hole punching must not be more local than the peer that told us about it
-- Configurable seeding (ratio, time, or keep-seeding), upload speed limiting. Seed time is counted from when seeding resumes after a restart. A finished torrent whose seeding goal is reached (or any torrent when `keep-seeding` is off) is stopped in the engine rather than left seeding invisibly
-- The resume hash check runs in the background: pause and stop stay responsive, and nothing unverified is served or announced until it finishes. A torrent that finished with every file complete and its data flushed records each file's size and modification time; if every file still matches on the next start, the hash check is skipped. A flush failure or any change falls back to hashing
+- Configurable seeding (off by default; ratio, time, or keep-seeding), upload speed limiting. Seed time adds up across pauses and restarts. A finished torrent whose seeding goal is reached (or that is not to be seeded) is stopped in the engine rather than left seeding invisibly
+- The resume hash check runs in the background: pause and stop stay responsive, and nothing unverified is served or announced until it finishes. A torrent that finished with every file complete and its data flushed records each file's size and modification time; if every file still matches on the next start, the hash check is skipped. A flush failure or any change falls back to hashing. When Risuko quits cleanly, other torrents record their verified pieces, and if their files are unchanged only the remaining pieces are hashed on the next start. **Check files again** in the desktop and Android apps checks a torrent on demand
 - Peers that send corrupt data are struck only when attribution is certain (sole contributor of a failed piece, or blocks differing from the later verified copy); at `bt-ban-corrupt-strikes` the IP is banned for the session in every torrent (the oldest of up to 4096 bans is evicted). WebSeeds are never struck
 - Sends `NotInterested` when a peer has nothing left for us and advertises `upload_only` (BEP-21) once complete
 - WebSeeds back off on transient errors (HTTP 403, 408, 425, 429 and 5xx, and network errors) and only disable a mirror, or a single file on it, on permanent errors
@@ -124,9 +125,10 @@ Pure-v2 magnet links resolve by fetching the BEP 52 `piece layers` from peers ov
 
 | Option | Description |
 |--------|-------------|
-| `seed-ratio` | Stop seeding after this upload/download ratio |
+| `enable-seeding` | Global switch for seeding after a download (default `false`) |
+| `seed-ratio` | Stop seeding after this upload/download ratio (default `1`) |
 | `seed-time` | Stop seeding after this many minutes |
-| `keep-seeding` | Seed until manually stopped (overrides `seed-time` / `seed-ratio`) |
+| `keep-seeding` | Seed until manually stopped (see [Seeding Behavior](#seeding-behavior)) |
 | `bt-upload-rate-limit` | Upload speed limit (bytes/s, `0` = unlimited, `512K`-style values accepted). The effective cap is the smaller non-zero of this and `max-overall-upload-limit`. Torrents also honour `max-overall-download-limit` and the per-task `max-download-limit` / `max-upload-limit`; all are applied live |
 | `bt-tracker` | Additional tracker URLs |
 | `select-file` | Files to download, aria2 syntax such as `1-3,7` (per task; see [File Selection](/docs/guides/torrent#file-selection)) |
@@ -150,9 +152,9 @@ Pure-v2 magnet links resolve by fetching the BEP 52 `piece layers` from peers ov
 After a torrent download completes, seeding behavior depends on the seed options:
 
 1. `onBtDownloadComplete` fires when the download finishes, with `seeding: true` when the task goes on to seed
-2. If `keep-seeding` is true, or `seed-time > 0`, or `seed-ratio > 0`, the task stays active and seeding continues
-3. When `keep-seeding` is true, `seed-time` / `seed-ratio` limits are ignored; seeding runs until the task is stopped manually
-4. Otherwise seeding stops when `seed-time` elapses or `seed-ratio` is reached (whichever comes first)
+2. A task without seeding options of its own seeds only when `enable-seeding` is on (off by default), until `seed-ratio` (default `1`) or `seed-time` is reached (whichever comes first)
+3. When the global `keep-seeding` is also true, the global `seed-time` / `seed-ratio` limits are ignored; seeding runs until the task is stopped manually
+4. Seeding options set on a task replace the global ones, even with `enable-seeding` off: its own `seed-ratio` / `seed-time` limits apply, and `keep-seeding` alone seeds until stopped (`true`) or not at all (`false`)
 5. `onDownloadComplete` fires when seeding is done, with `seeded: true` (or immediately with `seeded: false` if no seeding was requested)
 
 ED2K tasks follow the same rules. A torrent that Risuko created and started seeding in place raises neither notification.
@@ -166,7 +168,7 @@ ED2K tasks follow the same rules. A torrent that Risuko created and started seed
 - Trackers are written as tiers (`announce` and `announce-list`), web seeds as `url-list`, and a comment, a `source` tag and the `private` flag can be set. The creation date and the `created by` field are filled in
 - Symbolic links, `.DS_Store`, `Thumbs.db`, `desktop.ini` and Risuko's own `.risuko-parts` folders are skipped, and a name that is not valid UTF-8 or not allowed in a torrent is refused
 - Files are hashed on up to eight threads. A file that changes while it is read fails the creation, and the result is parsed back before it is written
-- The new torrent can be added to the engine as a seeding task over the files it was built from. The sizes and modification times recorded while hashing let the engine skip a second hash pass, and the task seeds until it is stopped (`keep-seeding`)
+- The new torrent can be added to the engine as a seeding task over the files it was built from. The sizes and modification times recorded while hashing let the engine skip a second hash pass, and the task seeds until it is stopped (`keep-seeding`). A task started by the desktop app, or by `create-torrent --seed` with its own temporary engine, never writes to those files: if a check finds them changed or moved, it fails with error `505` instead of repairing them
 
 ## Usenet / NZB
 
@@ -216,7 +218,7 @@ With `ed2k-enable-upload` on (the default, applied when the engine starts), Risu
 - The upload queue has 4 slots and keeps up to 500 waiting peers, who are dropped after an hour without contact. At most 256 connections, and 4 per IP address, are accepted. A slot passes to the next waiting peer after about one part (9.28 MB) or an hour
 - Uploads share the global upload limit with BitTorrent (`bt-upload-rate-limit` and `max-overall-upload-limit`, the smaller non-zero value) and each task's `max-upload-limit`. They follow the P2P proxy profile, and the upload TCP port and the Kad UDP port are forwarded on the router with the same toggle as BitTorrent (`bt-enable-upnp`)
 - A user hash is generated once and stored as `ed2k-userhash` in the config directory, so the identity survives restarts. The part hashes of finished files are cached in `ed2k-known` and reused while the file's size and modification time are unchanged
-- A finished task keeps sharing its file while it seeds, under the same rules as torrents: `keep-seeding`, `seed-ratio` and `seed-time` (global or per task) decide whether and for how long. With none of them set the task simply completes and the file is no longer offered. Seeding raises `onBtDownloadComplete` with `seeding: true` and, when the goal is met, `onDownloadComplete` with `seeded: true`. After a restart a seeding task is checked again against its hash, or against the cached part hashes
+- A finished task keeps sharing its file while it seeds, under the same rules as torrents: `enable-seeding`, `keep-seeding`, `seed-ratio` and `seed-time` decide whether and for how long (see [Seeding Behavior](#seeding-behavior)). When seeding is off the task simply completes and the file is no longer offered. Seeding raises `onBtDownloadComplete` with `seeding: true` and, when the goal is met, `onDownloadComplete` with `seeded: true`. After a restart a seeding task is checked again against its hash, or against the cached part hashes
 
 ### Key Options
 
@@ -235,7 +237,7 @@ With `ed2k-enable-upload` on (the default, applied when the engine starts), Risu
 Downloads HTTP Live Streaming content:
 
 - Parses master and media M3U8 playlists (the highest-bandwidth variant is selected from a master playlist, or the one named by the per-task `m3u8-variant-url` option; a variant whose audio is a separate rendition is downloaded without audio)
-- Downloads segments concurrently (bounded by `split`, default `16`) with per-segment retry and a resume-progress sidecar; the segment temp dir (`.m3u8_<name>_<gid>_<hash>`) is stable per task and playlist, so resume works across restarts, and it is removed when the task is removed. Segments that finished are kept after an error or a pause, so a retry only fetches the rest, and the folder name is shortened to fit the 255-byte file name limit. In-progress downloads from older versions are migrated automatically
+- Downloads segments concurrently (bounded by `split`, default `16`, and by `max-connection-per-server`) with per-segment retry and a resume-progress sidecar; the segment temp dir (`.m3u8_<name>_<gid>_<hash>`) is stable per task and playlist, so resume works across restarts, and it is removed when the task is removed. New URL tokens don't break the resume as long as the segment paths are distinct. Segments that finished are kept after an error or a pause, so a retry only fetches the rest, and the folder name is shortened to fit the 255-byte file name limit. In-progress downloads from older versions are migrated automatically
 - `.netrc` credentials are sent to the task's host only, never to other hosts. Imported browser cookies are likewise sent only to the host they belong to and its subdomains. Playlists are capped at 4 MiB and keys at 1 KiB
 - Honours the task's headers, referer, user agent, and cookies on playlist, key, and segment requests, and applies timeouts. fMP4/CMAF playlists (`EXT-X-MAP`) are not supported and are rejected
 - Decrypts AES-128-CBC segments (`EXT-X-KEY` with the default key format; a short hex `IV` is left-padded). Playlists that use SAMPLE-AES or another method, a different key format, an AES-128 key without a URI, or an invalid `IV` are rejected. A segment that can never succeed, such as an encrypted one over 512 MiB or a byte range the server ignores, fails at once instead of being retried
@@ -250,9 +252,10 @@ File Transfer Protocol handler:
 
 - FTP with optional implicit-TLS (port 990) or explicit-TLS (`AUTH TLS`) encryption (FTPS)
 - SFTP (SSH File Transfer Protocol) via `russh` and an in-tree SFTP wire client (`engine/ftp/sftp_wire.rs`)
-- Server host keys pinned on first use (TOFU) via `engine/ssh_known_hosts.rs`; subsequent fingerprint mismatches are refused, and so is every connection while the known-hosts file (`sftp_known_hosts.json` in the config directory) exists but cannot be read or is damaged, or when a new pin cannot be saved. The same store is shared with the SFTP upload sink so trust state stays consistent across download and upload paths
+- Server host keys pinned on first use (TOFU) via `engine/ssh_known_hosts.rs`; subsequent fingerprint mismatches are refused, and so is every connection while the known-hosts file (`sftp_known_hosts.json` in the config directory) exists but cannot be read or is damaged, or when a new pin cannot be saved. The same store is shared with the SFTP upload sink so trust state stays consistent across download and upload paths. A server that only signs its host key with SHA-1 (`ssh-rsa`) is refused, for downloads and uploads
 - Resume from an existing `.part` via FTP `REST` or SFTP positional reads (SFTP reads are pipelined and respect the server's read limit; RSA keys sign with `rsa-sha2`); single file per task (no directory listing or multi-file transfer)
 - The remote size and modification time are saved in a `.resume` sidecar; if either changed, the partial is discarded and the transfer restarts from zero. If the server refuses a resumed FTP `RETR` with a permanent (5xx) reply the transfer restarts from byte 0, while a temporary (4xx) failure keeps the partial
+- A failed connection or broken transfer is tried up to `max-tries` times (default `5`, `0` = no limit), after `retry-wait` seconds, or after 2, 4, 8, 16 and then 30 seconds when it is not set. The count starts over when an attempt gets further than all before it
 - FTPS certificate verification on by default (`check-certificate`); SFTP auth tries the PEM private key (`sftp-private-key`) first and falls back to the password, the same as SFTP uploads; tasks that would write the same `.part` path are kept apart as for HTTP
 - Optional HTTP-profile proxy via `all-proxy` / `no-proxy` (direct TCP proxy tunnel for SFTP and FTP control/data connections; implicit-TLS FTPS on port 990 refuses proxying unless bypassed)
 
@@ -265,10 +268,11 @@ Delegates extraction and download to an external `yt-dlp` process resolved from 
 - Probes the URL with `yt-dlp --dump-json --no-playlist --flat-playlist` to fetch a JSON info object (title, duration, formats), exposed via `RisukoCore::get_media_info` in the desktop and Android apps
 - Spawns `yt-dlp` with `--newline --progress-template` and parses progress lines into the same atomic counters used by HTTP/BT, so the regular speed/progress UI works
 - Picks the format selector from the `media-format` option (falling back to `youtube-format`, then `yt-format`); merges via `ffmpeg` when it is on `PATH`
-- Watches yt-dlp's `before_dl` / `after_move` / `Destination:` lines to learn the resolved output filename
+- Watches yt-dlp's `before_dl` / `after_move` lines to learn the resolved output filename
 - Runs yt-dlp in an empty private working folder, so a `yt-dlp.conf` in the download folder is never read, and always passes the output path as `-o` (the download folder plus `out`, default template `%(title)s [%(id)s].%(ext)s`), so an output template in the user's own yt-dlp configuration does not apply. The URL follows `--`
 - Forwards proxy, user-agent, referer, and cookies (`all-proxy`/`proxy`, `user-agent`, `referer`, `cookies` file or `cookie` header). The forwarded proxy is the HTTP profile, not the P2P profile
 - For YouTube URLs adds `--extractor-args youtube:player_client=web,default`
+- A fragment that yt-dlp skips does not fail the task: it completes with `missingParts` set, and the desktop app and the CLI warn that some parts are missing (detected with yt-dlp 2023.06.21 or newer)
 
 Routed automatically by `RisukoCore::add_uri` and single-URI `risuko.addUri` whenever `is_media_uri` matches; `TaskManager::add_media_task` and the `risuko.addMedia` RPC method (with `force-ytdlp` for non-allowlisted hosts) invoke the media handler directly.
 
@@ -293,10 +297,11 @@ adcs://hub.example.com:412/?TTH=<hash>&xl=<bytes>&dn=<file name>&kp=SHA256/<keyp
 
 How a download runs:
 
-- Risuko signs in to the hub under a nickname made up for that run, searches for the hash, and asks each user who answers to open a connection. Up to four users serve the file at the same time, in 4 MiB pieces.
+- Risuko signs in to the hub under a nickname made up for that run, searches for the hash, and asks each user who answers to open a connection. Up to four users serve the file at the same time, in pieces of up to 4 MiB sized to each user's speed.
 - Each user is asked for the file's hash tree. With it, every block is checked as soon as it is complete: a block that fails is fetched again, and a user who alone sent it is dropped. Without a tree, the whole file is checked against the `TTH` at the end.
 - Encrypted transfers (`ADCS/0.10`) are used when the other user offers them. Users are verified against the keyprint the hub reports for them.
 - A stopped download keeps its `.part` file and a `.part.map` file that records which bytes arrived, and continues from there.
+- When a hub kicks Risuko or refuses the login and names a wait of up to ten minutes, Risuko waits that long before signing in again. After a ban or a longer wait it does not sign in again, and the task fails with error `560`, which is not retried automatically, once no transfer is left running.
 - Hub and user connections go through the [P2P proxy](/docs/guides/proxy#p2p-proxy) when one is set.
 
 Not supported:
@@ -326,8 +331,8 @@ gnutella://host[:port]/uri-res/N2R?urn:sha1:<base32>&xl=<bytes>&dn=<file name>&x
 
 How a download runs:
 
-- Risuko asks up to four sources at once for different 4 MiB ranges over HTTP/1.1 (`GET /uri-res/N2R?<urn>` with a `Range` header) and keeps each connection open for the next range.
-- Sources tell Risuko about other sources (`X-Alt`, `X-Gnutella-Alternate-Location`), up to 32 in all. A source on the public internet cannot point the download at a private address.
+- Risuko asks up to four sources at once for different ranges of up to 4 MiB, sized to each source's speed, over HTTP/1.1 (`GET /uri-res/N2R?<urn>` with a `Range` header) and keeps each connection open for the next range.
+- Sources tell Risuko about other sources (`X-Alt`, `X-Gnutella-Alternate-Location`), up to 32 usable ones at a time and 128 in all. A source on the public internet cannot point the download at a private address.
 - A source that has only part of the file (`X-Available-Ranges`) is asked only for what it has. A busy source (`503`) is asked again after the wait it names. A source that ignores ranges serves the whole file in one reply.
 - A stopped download keeps its `.part` file and a `.part.map` file that records which bytes arrived, and the next run fetches only the rest.
 - The finished file is checked against the SHA-1 in the link. A file that does not match is deleted and the task fails.

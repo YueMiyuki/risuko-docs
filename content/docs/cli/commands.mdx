@@ -13,7 +13,7 @@ risuko download <url>... [options]
 
 If no running engine is detected, a temporary headless instance is started automatically and stopped when the download finishes. Like `serve`, it retries failed downloads and runs the completion script according to `user.json` (see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts)).
 
-The command waits until the task ends. It exits 0 on completion, or 1 with `Download failed: <message>` or `Download was removed`. If seeding is configured (`--seed-ratio`, `--seed-time`, or `keep-seeding`), a torrent stays active until its seeding goal is met, so the command blocks until then. With `--json` it prints one JSON status object per line, once a second, instead of a progress bar. Ctrl+C (or `SIGTERM` on Unix) stops the command with exit status 1: a temporary engine saves its session first, while a running engine keeps the task.
+The command waits until the task ends. It exits 0 on completion, or 1 with `Download failed: <message>` or `Download was removed`. A yt-dlp video that finishes with parts missing still counts as complete; the command then prints `Some parts are missing: the server did not send them` under the summary. A torrent stays active while it seeds, so the command blocks until its seeding goal is met. Seeding is off unless you pass `--seed-ratio` or `--seed-time`, or the `enable-seeding` setting is on; with `enable-seeding` and `keep-seeding` both on and neither flag, it seeds until stopped. With `--json` it prints one JSON status object per line, once a second, instead of a progress bar. Ctrl+C (or `SIGTERM` on Unix) stops the command with exit status 1: a temporary engine saves its session first, while a running engine keeps the task.
 
 ### Arguments
 
@@ -107,7 +107,7 @@ c9d0e1f2a1b2c3d4   complete   node-v22.0.0.tar.gz               100.0%          
 
 The table lists every active, waiting and stopped task (the waiting and stopped lists are fetched 100 at a time until none are left), or prints `No downloads.` when there are none.
 
-With `--gid`, shows the GID, name, status, size, completed size, download and upload speed of a single task, plus its error message if it failed.
+With `--gid`, shows the GID, name, status, size, completed size, download and upload speed of a single task, plus its error message if it failed and a `Warning:` line if parts of a yt-dlp video are missing.
 
 ---
 
@@ -326,7 +326,7 @@ With `--json`, stdout is one object with `torrent` (the output path), `name`, `i
 
 ### Seeding
 
-`--seed` adds the torrent to an engine so it is seeded from where the files already are (see [Seeding in place](/docs/guides/torrent#seeding-in-place)). With a running engine the task is added there and the command exits; the engine's save-folder rule applies, so the folder has to be inside its download folders unless `rpc-allow-any-dir` is on (see [`download`](#download)). With no engine running, the command starts a headless one, prints `Seeding from a headless engine, press Ctrl+C to stop` and keeps seeding until Ctrl+C or a shutdown request.
+`--seed` adds the torrent to an engine so it is seeded from where the files already are (see [Seeding in place](/docs/guides/torrent#seeding-in-place)). With no engine running, the command starts a headless one, prints `Seeding from a headless engine, press Ctrl+C to stop` and keeps seeding until Ctrl+C or a shutdown request. A running engine takes the task only when its `rpc-allow-any-dir` setting is on (see [`download`](#download)), because over RPC it otherwise refuses files that are already there; the command then exits. With the setting off, the command fails with `The running Risuko did not take the files (...)`; the `.torrent` file is still written.
 
 ### Examples
 

@@ -126,7 +126,7 @@ risuko config set completion-script-command /usr/local/bin/on-done.sh
 risuko config set completion-script-args "{path} {status}"
 ```
 
-- Errors that a retry cannot fix are never retried: codes 300, 301, 302, 315, 400, 401, 502, 530, 531, 533, 534, 540 to 542 and 550 to 554 (see [Error Codes](/docs/reference/error-codes)).
+- Errors that a retry cannot fix are never retried: codes 300, 301, 302, 315, 400, 401, 502, 504, 505, 530, 531, 533, 534, 540 to 542, 550 to 554 and 560 (see [Error Codes](/docs/reference/error-codes)).
 - The script runs when a task completes (for a torrent, when its download finishes, not when seeding ends) and whenever a task fails. `{status}` and `RISUKO_STATUS` are `complete` or `error`, and the task's path and info hash are also passed as `RISUKO_PATH` and `RISUKO_HASH`. See [Completion Scripts](/docs/guides/completion-scripts) for the placeholders. Only these global settings apply; per-task overrides do not.
 - The desktop app asks you to approve a script before it first runs. A headless engine has no window to ask in and runs whatever `user.json` names, so keep that file writable only by the account that runs the server. RPC clients cannot set script options.
 - Retries and script runs are logged at `info` (`[auto-retry]`, `[completion-script]`).

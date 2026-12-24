@@ -76,6 +76,9 @@ Persistent key-value storage for upload-sink configuration, download statistics,
 pub trait StorageBackend: Send + Sync {
     fn load(&self, key: &str) -> Result<Option<Value>, String>;
     fn save(&self, key: &str, value: &Value) -> Result<(), String>;
+
+    // Saves already serialized JSON; the default parses it and calls `save`
+    fn save_json(&self, key: &str, json: &[u8]) -> Result<(), String> { /* ... */ }
 }
 ```
 
@@ -83,7 +86,7 @@ pub trait StorageBackend: Send + Sync {
 
 | Implementation | Used By | Behavior |
 |---------------|---------|----------|
-| `FileStorage` | Engine tests; available to embedders via `FileStorage::new(dir)` | Compact JSON `{key}.json` files (`serde_json::to_vec`) in a directory; keys are validated against path traversal; writes are atomic (unique 0600 temp file + fsync + rename + directory fsync); `new` prunes stale temp files older than 24 hours left by dead processes |
+| `FileStorage` | Engine tests only (compiled under `#[cfg(test)]`) | Compact JSON `{key}.json` files (`serde_json::to_vec`) in a directory; keys are validated against path traversal; writes are atomic (unique 0600 temp file + fsync + rename + directory fsync); `new` prunes stale temp files older than 24 hours left by dead processes |
 | `AppStorage` | Desktop & Android apps (`risuko-core/src/storage.rs`) | Plain files in `AppPaths::data_dir`, one per key and named exactly like the key (no extension), each holding `{ "data": <value> }`; empty keys or keys with path separators, `:`, NUL, `.` or `..` are rejected; writes are atomic like `FileStorage`'s; a file that cannot be parsed is renamed to `{key}.corrupt-<unix seconds>` and `load` returns an error, so it is never overwritten; store files written by earlier releases still load |
 
 `risuko_engine::traits` also exports two helpers. `write_file_atomically(path, data)` is what both implementations use for their writes. `keep_unreadable_copy(storage, key, value)` is called by `UploadSinkManager` and `DownloadStatsManager` when a stored value cannot be parsed: it saves the raw value under `{key}.unreadable-<16 hex digits>` (the first 8 bytes of its SHA-256), so the same bad value is kept once and a later save of fresh state cannot overwrite it.
@@ -163,7 +166,7 @@ let engine_config = ConfigManager::with_dir(paths.config_dir.clone())?;
 start_engine(&engine_config, event_sink, Some(upload_sinks)).await?;
 ```
 
-Inside `start_engine` (`engine/mod.rs`), an event bridge subscribes to the `EventBroadcaster` and forwards each `EngineEvent` to the `EventSink` as `engine:download-start`, `engine:download-pause`, `engine:download-stop`, `engine:download-complete`, `engine:download-error` and `engine:bt-download-complete`. The payload matches the RPC notification params: the `gid`, plus `seeded` or `seeding` on the two completion events. A second task emits `engine:task-list-changed` (an empty payload, at most once a second) whenever tasks are added or removed. Consumers that bypass `start_engine` use `StandaloneEngine`, which passes its own `EventBroadcaster` to its `RpcServer` — NAPI also subscribes via `events.subscribe()` and forwards each `EngineEvent` to a JS callback, while the CLI's `RpcServer` subscribes and relays events to RPC clients; the trait surface only matters for `ConfigManager`, `UploadSinkManager`, `DownloadStatsManager`, and for `start_engine` in `engine/mod.rs`.
+Inside `start_engine` (`engine/mod.rs`), an event bridge subscribes to the `EventBroadcaster` and forwards each `EngineEvent` to the `EventSink` as `engine:download-start`, `engine:download-pause`, `engine:download-stop`, `engine:download-complete`, `engine:download-error`, `engine:bt-download-complete` and `engine:bt-files-checked`. The payload is the `gid`, plus `seeded` or `seeding` on the two completion events, and `missing` (bytes still to download) and `paused` on `engine:bt-files-checked`. A second task emits `engine:task-list-changed` (an empty payload, at most once a second) whenever tasks are added or removed, and on some status changes that have no event of their own. Consumers that bypass `start_engine` use `StandaloneEngine`, which passes its own `EventBroadcaster` to its `RpcServer` — NAPI also subscribes via `events.subscribe()` and forwards each `EngineEvent` to a JS callback, while the CLI's `RpcServer` subscribes and relays events to RPC clients; the trait surface only matters for `ConfigManager`, `UploadSinkManager`, `DownloadStatsManager`, and for `start_engine` in `engine/mod.rs`.
 
 ## Custom Implementations
 

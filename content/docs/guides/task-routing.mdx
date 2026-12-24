@@ -22,14 +22,12 @@ When a new task is created, the engine picks a filename hint:
   file's name, then `usenet`), and ADC, Gnutella, and G2 the name parsed from
   the URI.
 
-For HTTP and FTP/SFTP tasks, a trailing `.part` on the hint is ignored so
-desktop tasks (whose `out` carries a `.part` suffix while downloading) match on
-their final name. Torrent, magnet, M3U8, and media tasks do not strip `.part`,
-so a single-file desktop `.torrent` (whose `out` is set to `<name>.part`) or a
-renamed magnet with a `.part` suffix will not match extension globs such as
-`*.mkv`. Desktop magnet links without a rename leave `out` unset and receive
-the `download.magnet` placeholder, so they don't route by content filename. The
-engine then walks the configured rules:
+A trailing `.part` on the hint is ignored, so desktop tasks (whose `out` carries
+a `.part` suffix while downloading) match on their final name. That includes a
+single-file `.torrent`, whose `out` is the name of its file. Desktop magnet links
+without a rename leave `out` unset and receive the `download.magnet` placeholder,
+so they don't route by content filename. The engine then walks the configured
+rules:
 
 1. **Custom routing rules** — the first **enabled** rule whose
    case-insensitive glob `pattern` matches the filename wins. The matching
@@ -67,22 +65,23 @@ Stored in the user config under [`task-routing-rules`](/docs/configuration#task-
 
 | Field | Description |
 |-------|-------------|
-| `id` | Stable identifier (pass `""` on add and the engine assigns a UUID) |
-| `label` | Human-readable tag attached to matching tasks |
+| `id` | Stable identifier. Leave it out when you add a rule and the engine assigns one |
+| `label` | Human-readable tag attached to matching tasks. Without a label they get no tag |
 | `pattern` | Case-insensitive glob (`glob` crate syntax). Matched against the **filename only**, not the URL or directory |
 | `dir` | Absolute directory; a rule whose trimmed `dir` is empty is skipped |
 | `enabled` | Set to `false` to keep the rule but skip it during evaluation (defaults to `true` when omitted) |
 
-All fields except `enabled` are required when adding a rule over RPC.
+`pattern` and `dir` are required, both over RPC and in `user.json`. A rule in
+`user.json` that lacks one of them is skipped.
 
 ## Managing Rules
 
 ### Config File & CLI
 
-`task-routing-rules` is stored in `user.json` (and is not currently exposed as
-a form in the GPUI desktop Preferences UI). Edit `user.json` directly or use
-`risuko config set task-routing-rules '[...]'` and restart the engine. (When
-saved through `risuko-core`, updated rules apply live without restarting.)
+`task-routing-rules` is stored in `user.json`. In the desktop app, edit the rules
+under **Preferences > Basic > Task Routing Rules**; saved changes apply to the
+next download. You can also edit `user.json` directly or use
+`risuko config set task-routing-rules '[...]'` and restart the engine.
 
 ### RPC
 
@@ -105,7 +104,9 @@ download folders (the global `dir` and the `file-category-dirs` folders),
 unless the system option `rpc-allow-any-dir` ("Let RPC clients use any local
 path", off by default and not settable over RPC) is on. An update that leaves the
 stored `dir` unchanged is not checked. Setting `task-routing-rules` itself
-through `changeGlobalOption` is refused under the same rule.
+through `changeGlobalOption` is refused under the same rule. Without an
+`rpc-secret`, websites (let in by `rpc-allow-origin-all`) cannot add, update, or
+remove rules.
 
 Rule changes made over RPC update the running engine only — they are not
 written back to `user.json`, so they are lost on restart. To persist rules,

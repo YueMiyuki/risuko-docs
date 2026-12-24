@@ -9,7 +9,7 @@ destination is called a **sink**; you can route files to different sinks via
 succeeds.
 
 <Callout type="warn">
-Cloud upload sinks are managed through `risuko-core` and the **desktop app** (Preferences → Cloud Sinks). The GPUI desktop form currently exposes quick sink creation (label, endpoint, bucket for S3, username, password), saving/removing sinks, testing saved sinks, and viewing rule/job counts; advanced per-sink fields (`basePath`, `region`, `prefix`, `insecure`, SFTP private keys, FTP `secure`/`port`, `postAction`, `moveTarget`) and upload rules are stored in `upload-sinks`. The CLI and Node.js API do not yet expose sink management.
+Cloud upload sinks are managed through `risuko-core` and the **desktop app** (Preferences → Cloud Sinks). There you add, edit, test and remove sinks with all the fields below, choose the default sink, add, edit, enable, disable and remove routing rules, and watch, cancel and clear recent uploads. The rule form offers the task types `http`, `torrent`, `m3u8`, `ftp` and `ed2k`. The CLI and the Node.js API cannot manage sinks, and the engines they run, including `risuko serve`, do not upload.
 </Callout>
 
 ## Supported Protocols
@@ -18,7 +18,7 @@ Cloud upload sinks are managed through `risuko-core` and the **desktop app** (Pr
 |----------|-------|
 | **WebDAV** | Single `PUT` per file with optional Basic auth. Supports skipping TLS verification for self-signed homelab servers. Issues `MKCOL` for missing parent directories. |
 | **S3 (and compatible)** | SigV4 with `UNSIGNED-PAYLOAD`. Files up to 128 MiB use a single `PUT`; larger files use a 3-step multipart upload (Initiate → `UploadPart` × N → Complete) with 64 MiB parts (larger for very big files, to stay under 10,000 parts), four parts in flight at once, and a best-effort `DELETE` to abort orphaned uploads on failure. Tested against AWS S3, MinIO, Backblaze B2 (S3 API), Cloudflare R2, Wasabi, and Garage. Supports both virtual-hosted and path-style addressing. |
-| **SFTP** | SSH File Transfer Protocol via `russh` and an in-tree SFTP wire client (`engine/ftp/sftp_wire.rs`). Authenticates with the private key first, falling back to the password (PEM-encoded OpenSSH or PKCS#1; RSA keys sign with `rsa-sha2`). Server host keys are pinned on first use (TOFU) and stored in `sftp_known_hosts.json` in the app config directory (falling back to `<OS config dir>/risuko/sftp_known_hosts.json` when no config directory is set); subsequent mismatches are refused, and so is every connection while that file exists but cannot be read, until it is repaired or removed. Files are written to `<name>.part` and renamed when the transfer completes. |
+| **SFTP** | SSH File Transfer Protocol via `russh` and an in-tree SFTP wire client (`engine/ftp/sftp_wire.rs`). Authenticates with the private key first, falling back to the password (PEM-encoded OpenSSH or PKCS#1; RSA keys sign with `rsa-sha2`). Servers whose only host key algorithm is `ssh-rsa` (SHA-1) are refused. Server host keys are pinned on first use (TOFU) and stored in `sftp_known_hosts.json` in the app config directory (falling back to `<OS config dir>/risuko/sftp_known_hosts.json` when no config directory is set); subsequent mismatches are refused, and so is every connection while that file exists but cannot be read, until it is repaired or removed. Files are written to `<name>.part` and renamed when the transfer completes. |
 | **FTP / FTPS** | Plain FTP, implicit FTPS (port `990`), or explicit FTPS (`AUTH TLS` on any other port) via an in-tree FTP client (`engine/ftp/client.rs`). Anonymous mode is automatic when no username is supplied. Optional `insecure` flag skips TLS certificate verification. Passive-mode data connections go to the address you connected to rather than the one in the server's reply, which keeps servers behind NAT working. Files are written to `<name>.part` and renamed when the transfer completes. |
 
 ## Sink Configuration
@@ -41,7 +41,7 @@ protocol-specific config, a post-upload action, and an optional move target.
 | Field | Required | Description |
 |-------|----------|-------------|
 | `endpoint` | yes | e.g. `https://s3.amazonaws.com` or `http://minio.local:9000` |
-| `region` | no | Used for the SigV4 signing scope. The engine defaults to `us-east-1` when blank (sinks created in the desktop UI set `region: "auto"` and `forcePathStyle: true`) |
+| `region` | no | Used for the SigV4 signing scope. Defaults to `us-east-1`, which the desktop form fills in |
 | `bucket` | yes | Bucket name |
 | `accessKeyId` | yes | Access key ID |
 | `secretAccessKey` | yes | Secret access key (persisted in the OS keychain — see [Persistence](#persistence)) |
@@ -83,7 +83,8 @@ local file:
 | `move` | Move the file into a configured directory (set `moveTarget`) |
 
 If a move target directory does not exist, Risuko creates it. Moves across
-filesystems fall back to copy + delete.
+filesystems fall back to copy + delete; the copy has a `.part` suffix until it
+is complete.
 
 Torrent tasks and seeding tasks always keep their local files (`keep`)
 regardless of the sink's configured `postAction`, so seeding data is never
@@ -100,7 +101,8 @@ When a download finishes, Risuko picks one sink (or none) using this order:
    not uploaded at all, instead of being rerouted through rules or the default
 2. **First matching rule** — rules are evaluated in array order; the first
    one that matches wins
-3. **Default sink** — falls through to whichever sink was marked default
+3. **Default sink** — falls through to whichever sink was marked default. The
+   first sink you add is marked default
 
 A rule can filter on:
 
@@ -155,8 +157,9 @@ between attempts, and only when the failure could go away by itself:
 | FTP `4xx` replies | FTP `5xx` replies, TLS errors and invalid addresses |
 | SFTP dropped connections | SFTP server refusals (permission denied, no such file, and similar), a rejected login, a host key that does not match, or a host-key file that cannot be read |
 
-An S3 multipart upload also tries each part up to three times (waiting 1 s, then
-2 s) before the failure counts against the job's attempts.
+An S3 multipart upload also tries each part, and the request that completes the
+upload, up to six times (waiting 1, 2, 4, 8 and 16 s) before the failure counts
+against the job's attempts.
 
 ## Test Connectivity
 

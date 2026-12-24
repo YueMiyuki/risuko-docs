@@ -7,7 +7,7 @@ description: "Read and change Risuko options from Node.js: per-task options with
 
 ### getOption
 
-Get the options for a specific download task. Returns the keys stored on the task itself (at add time or via `changeOption`; for torrents and magnets the engine also records the resolved `dir` on the task); global options are not merged in.
+Get the options for a specific download task. Returns the keys stored on the task itself (at add time or via `changeOption`; for torrents and magnets the engine also records the resolved `dir` on the task, and a torrent, magnet or eD2K task given any of `seed-ratio`, `seed-time` or `keep-seeding` stores all three); global options are not merged in.
 
 ```ts
 function getOption(gid: string): Promise<Record<string, unknown>>;
@@ -42,7 +42,7 @@ await changeOption(gid, { "seed-time": "0" });
 
 | Key | Effect on a running task |
 |-----|--------------------------|
-| `seed-time`, `seed-ratio`, `keep-seeding` | Per-task seeding goals. They override the global values on every progress tick (unset keys fall back to the globals). `seed-time` and `seed-ratio` accept numbers or numeric strings; `keep-seeding` accepts a boolean or `"true"` / `"false"` |
+| `seed-time`, `seed-ratio`, `keep-seeding` | Per-task seeding rule, checked on every progress tick. Setting any of them replaces the global seeding settings for the task, including `enable-seeding`; a limit the task doesn't set is `0`, not the global value. Seeding stops at the first limit reached. Without limits, `keep-seeding: true` seeds until stopped manually and otherwise the task doesn't seed. `seed-time` and `seed-ratio` accept numbers or numeric strings; `keep-seeding` accepts a boolean or `"true"` / `"false"` |
 | `seed-time` = `0` | While a torrent or eD2K task is seeding, if `keep-seeding: true` is not being set and the task's own `seed-ratio` (in the change or stored task options) is `0` or absent, seeding stops immediately and `risuko.onDownloadComplete` is emitted (except for seed-in-place tasks) |
 | `select-file` | Applied live to running torrents (and recalculates file selection on non-active Metalink tasks). 1-based file indices with aria2-style ranges (`"1-3,7"`); padding files are not counted, and an empty string selects every file. Deselected files that share pieces with selected ones are kept as part files. See [File selection](/docs/guides/torrent#file-selection) |
 | `max-download-limit`, `max-upload-limit` | The running task's limiters are retuned immediately: the download limit for any task, the upload limit for BitTorrent and eD2K. Values accept `K`, `M` and `G` suffixes, `0` = unlimited |
@@ -99,9 +99,10 @@ Defaults for global keys come from `crates/risuko-engine/src/config/defaults.rs`
 | `max-overall-upload-limit` | `0` | Overall upload cap (bytes/s, `0` = unlimited), enforced for BitTorrent and eD2K uploads and applied immediately |
 | `bt-upload-rate-limit` | `0` | BitTorrent upload cap (bytes/s, accepts `512K`-style values, applied immediately). The effective cap is the smaller non-zero of this and `max-overall-upload-limit`; eD2K uploads draw on the same limiter |
 | `split` | `16` | Default number of HTTP connections for new downloads and M3U8 segment workers |
-| `seed-ratio` | `0` | Stop seeding once the upload/download ratio reaches this value (`0` = no ratio goal; checked every second) |
-| `seed-time` | `0` | Stop seeding after this many minutes (`0` = no time goal). With both `seed-ratio` and `seed-time` at `0` and `keep-seeding` off, torrents and eD2K downloads complete without seeding |
-| `keep-seeding` | `false` | Seed until stopped manually, ignoring `seed-ratio`/`seed-time` |
+| `enable-seeding` | `false` | Seed finished torrents and eD2K downloads. While off, only tasks with their own seeding options seed |
+| `seed-ratio` | `1` | Stop seeding once the upload/download ratio reaches this value (checked every second). `0` = no ratio goal while `seed-time` is set; with both at `0` the ratio is `1` |
+| `seed-time` | `0` | Stop seeding after this many minutes (`0` = no time goal) |
+| `keep-seeding` | `false` | With `enable-seeding` on, seed until stopped manually, ignoring the global `seed-ratio`/`seed-time` |
 | `user-agent` | Chrome UA string | Default user agent string |
 | `all-proxy` | `""` | Default HTTP-profile proxy URL |
 | `p2p-proxy` | `""` | Default P2P TCP proxy URL. Via the Node API, `changeGlobalOption` stores the value in memory without rebuilding the P2P route — write it to config before `startEngine` to apply it |
@@ -119,5 +120,6 @@ Defaults for global keys come from `crates/risuko-engine/src/config/defaults.rs`
 | `rpc-listen-port` | `16800` | RPC server port (read at `startEngine` only) |
 | `rpc-host` | `127.0.0.1` | Address the RPC server and the PeerBanHelper listener bind to (a `user.json` key, read at `startEngine` only) |
 | `rpc-allow-any-dir` | `false` | Lets clients of the embedded RPC server save outside the download folders and name local cookie, netrc and SSH key files. Checked on every RPC call, not for direct Node calls; RPC clients can't change it |
+| `rpc-allow-origin-all` | `false` | Accept requests from websites in a browser while `rpc-secret` is empty (read at `startEngine` only). Websites can't use local paths even with `rpc-allow-any-dir` on, and can't shut the engine down or change the peer blocklist or routing rules. RPC clients can't change it |
 
-`rpc-host`, `rpc-listen-port`, `rpc-secret`, `pbh-enable`, `pbh-listen-port`, `pbh-rpc-secret`, `listen-port`, `dht-listen-port`, `ed2k-enable-kad`, `ed2k-enable-upload`, `ed2k-kad-port`, `ed2k-port`, `bt-max-peers-per-torrent`, `bt-max-outstanding-per-peer`, `bt-ban-corrupt-peers`, `bt-ban-corrupt-strikes`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-enable-lsd`, `bt-encryption-policy`, `bt-force-encryption`, `bt-listen-v6`, `purge-record-on-start`, and the P2P proxy keys (`p2p-proxy`, `p2p-no-proxy`, `p2p-udp-proxy`, `p2p-udp-no-proxy`) are read once at `startEngine`. Because `changeGlobalOption` only updates in-memory state and is discarded on `stopEngine`, changing any of these keys through `changeGlobalOption` has no effect — write them to `system.json` or `user.json` before calling `startEngine`. (Only the desktop and Android apps via `risuko-core` rebuild the P2P route live when proxy settings are saved.)
+`rpc-host`, `rpc-listen-port`, `rpc-secret`, `rpc-allow-origin-all`, `pbh-enable`, `pbh-listen-port`, `pbh-rpc-secret`, `listen-port`, `dht-listen-port`, `ed2k-enable-kad`, `ed2k-enable-upload`, `ed2k-kad-port`, `ed2k-port`, `bt-max-peers-per-torrent`, `bt-max-outstanding-per-peer`, `bt-ban-corrupt-peers`, `bt-ban-corrupt-strikes`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-enable-lsd`, `bt-encryption-policy`, `bt-force-encryption`, `bt-listen-v6`, `purge-record-on-start`, and the P2P proxy keys (`p2p-proxy`, `p2p-no-proxy`, `p2p-udp-proxy`, `p2p-udp-no-proxy`) are read once at `startEngine`. Because `changeGlobalOption` only updates in-memory state and is discarded on `stopEngine`, changing any of these keys through `changeGlobalOption` has no effect — write them to `system.json` or `user.json` before calling `startEngine`. (Only the desktop and Android apps via `risuko-core` rebuild the P2P route live when proxy settings are saved.)

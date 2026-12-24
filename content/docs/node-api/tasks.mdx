@@ -33,7 +33,7 @@ An `Authorization` header set in `header` goes only to mirrors with the same sch
 
 ### addTorrent
 
-Download from a `.torrent` file. Pass the raw file contents as a `Buffer`.
+Download from a `.torrent` file. Pass the raw file contents as a `Buffer`. Rejects a torrent that another task already has loaded, or one that would put a different file at a path another torrent in the list uses.
 
 ```ts
 function addTorrent(
@@ -69,7 +69,7 @@ const gid = await addMagnet("magnet:?xt=urn:btih:abc123...", {
 
 ### addEd2k
 
-Download using the ED2K protocol. Unless `ed2k-enable-upload` is off, the engine also shares the verified parts of the running download with other peers. When a seeding goal applies (`keep-seeding`, `seed-ratio` or `seed-time`, the same options as BitTorrent), the finished file keeps being shared: the task stays `active` with `seeder` set to `"true"`, and `uploadSpeed`, `uploadLength` and `numPeers` describe the uploads. It completes when the goal is met. Without a goal it completes as soon as the download finishes.
+Download using the ED2K protocol. Unless `ed2k-enable-upload` is off, the engine also shares the verified parts of the running download with other peers. When a seeding goal applies (from the global `enable-seeding` setting, off by default, or the task's own `keep-seeding`, `seed-ratio` or `seed-time`, the same as for BitTorrent), the finished file keeps being shared: the task stays `active` with `seeder` set to `"true"`, and `uploadSpeed`, `uploadLength` and `numPeers` describe the uploads. It completes when the goal is met. Without a goal it completes as soon as the download finishes.
 
 ```ts
 function addEd2k(
@@ -117,7 +117,7 @@ Options are passed as a flat object. String values follow the aria2 convention; 
 | `referer` | HTTP referer | `"https://example.com"` |
 | `seed-ratio` | Seed ratio (BitTorrent and eD2K) | `"1.0"` |
 | `seed-time` | Seed time in minutes (BitTorrent and eD2K; number or numeric string) | `60` |
-| `keep-seeding` | Seed until stopped manually (BitTorrent and eD2K; boolean, or `"true"` / `"false"`) | `true` |
+| `keep-seeding` | `true` seeds until stopped manually, or until the first of `seed-ratio` / `seed-time` when one is set; `false` without them turns seeding off (BitTorrent and eD2K; boolean, or `"true"` / `"false"`) | `true` |
 | `select-file` | BT: files to download, as 1-based indices with aria2-style ranges (padding files are not counted). Also changeable at runtime; see [File selection](/docs/guides/torrent#file-selection) | `"1-3,7"` |
 | `pause` | Add the task paused (torrents and magnets too) | `true` |
 | `max-download-limit` | Speed limit in bytes/s; `K`, `M` and `G` suffixes allowed, `0` = unlimited | `"1M"` |
@@ -213,7 +213,8 @@ console.log(outcome.restarted, outcome.progressPreserved);
 - HTTP, media, m3u8, FTP, and similar tasks accept URI, directory, and filename
   changes. Thunder links in `uris` are decoded to HTTP. On an active task, any
   change to the URI list, `dir`, or `out` stops the worker, relocates any
-  `.part` file when possible, and starts it again. Changing one of these
+  `.part` file when possible, and starts it again. A new `dir` leaves the
+  finished files of a Metalink or Usenet task in the old folder. Changing one of these
   options does the same: `split`, `max-download-limit`, `header`,
   `all-proxy`, `proxy`, `no-proxy`, `user-agent`, `referer`, `cookie`,
   `max-connection-per-server`, `min-split-size`, `checksum`, `ftp-user`,
@@ -223,7 +224,8 @@ console.log(outcome.restarted, outcome.progressPreserved);
   announce URLs (comma or newline separated) and is persisted on `bt-tracker`;
   it is rejected on non-torrent tasks and on private torrents.
 - Startup-only option keys are rejected on the patch: `rpc-listen-port`,
-  `rpc-secret`, `pbh-enable`, `pbh-listen-port`, `pbh-rpc-secret`,
+  `rpc-secret`, `rpc-allow-origin-all`, `pbh-enable`, `pbh-listen-port`,
+  `pbh-rpc-secret`,
   `listen-port`, `dht-listen-port`, `ed2k-port`, `ed2k-enable-kad`,
   `ed2k-enable-upload`, `ed2k-kad-port`, `bt-max-peers-per-torrent`,
   `bt-max-outstanding-per-peer`, `bt-ban-corrupt-peers`,
@@ -274,9 +276,10 @@ const partial = await tellStatus(gid, ["status", "completedLength"]);
 | `scheduleMissed` | `boolean` | Present and `true` when a scheduled task missed its 5-minute grace window |
 | `errorCode` | `string` | Error code (if status is `"error"`) |
 | `errorMessage` | `string` | Error description |
+| `missingParts` | `boolean` | Present and `true` when a media (yt-dlp) download skipped fragments, so parts of the video are missing |
 | `mirrors` | `object[]` | HTTP tasks with two or more URLs: one entry per mirror with `uri`, `completedLength`, `downloadSpeed`, `connections` and `status` (`"active"` while it has connections, `"idle"`, or `"failing"` after repeated failures), all numbers as strings. This is where the Node API exposes per-mirror speeds; there is no `getServers` |
 
-BitTorrent tasks include additional fields such as `infoHash`, `infoHashV2` (v2 and hybrid torrents), `metaVersion`, `bittorrent` (`info.name`, `info.dirName` when the folder name on disk differs, `comment`, numeric `creationDate`, `announceList`, `infoHash`, `infoHashV2`, and `metaVersion`), `seeder` (the string `"true"` or `"false"`), `numSeeders`, `swarmSeeders` and `swarmLeechers` (counts reported by trackers, present on active torrents when known), `pieceLength`, and `numPieces`. ED2K tasks include `ed2kLink`, `numPeers`, `ed2kKad`, and `seeder`; M3U8 tasks include `m3u8Link`; Usenet tasks include `usenet`, `usenetStage`, `usenetWarning`, and `usenetRepairFailure`. Multi-connection HTTP downloads (when `connections > 1` and `totalLength > 0`) include `chunkProgress`, an array of `{ completedLength, totalLength }` strings per chunk.
+BitTorrent tasks include additional fields such as `infoHash`, `infoHashV2` (v2 and hybrid torrents), `metaVersion`, `bittorrent` (`info.name`, `info.dirName` when the folder name on disk differs, `comment`, numeric `creationDate`, `announceList`, `infoHash`, `infoHashV2`, and `metaVersion`), `seeder` (the string `"true"` or `"false"`), `numSeeders`, `swarmSeeders` and `swarmLeechers` (counts reported by trackers, present on active torrents when known), `pieceLength`, and `numPieces`. While the files of an active torrent are being checked, `verifiedLength` gives the bytes checked so far, out of `totalLength`. ED2K tasks include `ed2kLink`, `numPeers`, `ed2kKad`, and `seeder`; M3U8 tasks include `m3u8Link`; Usenet tasks include `usenet`, `usenetStage`, `usenetWarning`, and `usenetRepairFailure`. Multi-connection HTTP downloads (when `connections > 1` and `totalLength > 0`) include `chunkProgress`, an array of `{ completedLength, totalLength }` strings per chunk.
 
 ### tellActive
 
@@ -323,9 +326,10 @@ function getGlobalStat(): Promise<Record<string, unknown>>;
 ```js
 const stat = await getGlobalStat();
 // { downloadSpeed, uploadSpeed, numActive, numWaiting, numStopped, numStoppedTotal,
-//   numCompleted, numStoppedError, numScheduled, numPaused }
+//   numCompleted, numStoppedError, numScheduled, numScheduleMissed, numPaused }
 // numWaiting counts waiting, paused, and scheduled downloads (numPaused and
-// numScheduled count those subsets); numStoppedError is
+// numScheduled count those subsets); numScheduleMissed counts the scheduled
+// downloads that missed their start time; numStoppedError is
 // numStopped minus numCompleted; all values are strings
 ```
 

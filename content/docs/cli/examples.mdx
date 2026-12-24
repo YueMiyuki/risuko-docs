@@ -106,7 +106,7 @@ risuko create-torrent ./my-release --format v1 --private -s EXAMPLE \
 risuko create-torrent ./my-release -a https://tracker.example/announce --seed
 ```
 
-With a running engine the task is added there and the command exits. Otherwise a headless engine starts and seeds until you press Ctrl+C.
+With no engine running, a headless engine starts and seeds until you press Ctrl+C. A running engine takes the task only when its `rpc-allow-any-dir` setting is on; the command then exits (see [`create-torrent`](/docs/cli/commands#create-torrent)).
 
 ### Get the magnet link in a script
 

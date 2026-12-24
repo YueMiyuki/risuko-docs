@@ -51,7 +51,7 @@ Fired when a download encounters an error. Use `tellStatus(gid)` to get the erro
 
 ### risuko.onBtDownloadComplete
 
-Fired when a BitTorrent download finishes downloading (but may still be seeding). This is distinct from `onDownloadComplete`, which fires once seeding is also done — or immediately after this event if no seeding goal is configured. An eD2K download that goes on to seed fires it too; one with no seeding goal fires only `onDownloadComplete`.
+Fired when a BitTorrent download finishes downloading (but may still be seeding). This is distinct from `onDownloadComplete`, which fires once seeding is also done — or immediately after this event if the task does not seed (seeding is off by default). An eD2K download that goes on to seed fires it too; one that does not seed fires only `onDownloadComplete`.
 
 The engine's JSON-RPC notifications add a flag to the completion events (`seeding` on this one, `seeded` on `onDownloadComplete`), but `onEvent` passes only the name and the gid. To find out whether a task is seeding, check `tellStatus(gid)`: `seeder` is `"true"` while it seeds.
 

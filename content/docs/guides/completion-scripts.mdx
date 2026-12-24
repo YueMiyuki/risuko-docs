@@ -12,15 +12,14 @@ trigger a transcoder, or update an external database.
 > layer, and only after you have [approved](#approval) that command, argument
 > template, and executable binary. `risuko serve` and the CLI's temporary
 > engine run it themselves, without a prompt (see
-> [Headless engines](#headless-engines)). The Node.js API does not run
-> completion scripts.
+> [Headless engines](#headless-engines)). The Node.js API and the Android app
+> do not run completion scripts.
 
 ## Configuration
 
 The relevant keys live in `user.json`. In the desktop app, the enable toggle,
-command, and arguments fields are located under **Preferences → Advanced →
-Cookies** (`completion-script-timeout-ms` is edited in `user.json` or via
-`risuko config set`):
+command, arguments, and timeout fields are located under **Preferences →
+Advanced → On-Completion Script**:
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -35,21 +34,23 @@ shell expansions, and pipes are not interpreted — a single argument can
 never contain whitespace. If you need shell features, wrap the pipeline in
 a dedicated shell script and point `completion-script-command` at it.
 
-In `risuko-core`, `test_completion_script` runs a command and arguments pair
-once with sample values (`/tmp/risuko-test-file.bin`, an all-zero hash, status
-`complete`) without prompting for approval (the GPUI desktop Preferences pane
-does not currently render a Test Script button).
+**Test Script** in the same section runs the command and arguments once with
+sample values (`/tmp/risuko-test-file`, an all-zero hash, status `complete`)
+and shows the exit code and output. It asks for [approval](#approval) first if
+the pair is not approved yet.
 
 ## Approval
 
 When a task finishes, a script runs only after you have approved that exact
 command, argument template, and executable binary. If the command and argument
 pair has not been approved yet (or the executable's contents changed on disk),
-Risuko skips running it for that completion and opens an in-app confirmation
-modal listing the program and its arguments with **Yes** and **No** buttons.
-Approving records the pair so subsequent task completions run it automatically;
-declining skips the run, and Risuko does not ask again for that pair until the
-app restarts.
+Risuko holds the run and opens an in-app confirmation modal listing the program
+and its arguments with **Allow** and **Don't Allow** buttons. Allowing runs the
+script and records the pair so subsequent task completions run it
+automatically; declining skips the run, and Risuko does not ask again for that
+pair when tasks finish until the app restarts. It also asks for an unapproved
+pair when you save the script settings, test the script, or add a task with its
+own script; declining there saves, runs, or adds nothing.
 
 Approvals are stored per command and arguments pair together with the
 executable's SHA-256 hash in `completion-script-approvals.json` in the app
@@ -87,9 +88,10 @@ the script.
 Individual tasks can override the global settings through task option keys —
 `risuko-completion-script-command`, `risuko-completion-script-args`,
 `risuko-completion-script-timeout-ms`, and `risuko-completion-script-enabled` —
-which `risuko-core` reads from the task when it finishes. (The GPUI Add Task
-dialog does not currently expose form fields for per-task script overrides, and
-the headless engine ignores them.) Notably:
+which `risuko-core` reads from the task when it finishes. In the desktop Add
+Task dialog, set them with **Override on-completion script for this task**
+under **Advanced Options**; leaving the command empty there turns the script
+off for that task. The headless engine ignores per-task overrides. Notably:
 
 - Setting `risuko-completion-script-command` implicitly enables the script for
   that task when `risuko-completion-script-enabled` is unset, even if the
@@ -107,7 +109,7 @@ The run is fire-and-forget. The desktop app logs failures (non-zero exit, spawn
 failure, or timeout) at `warn` with the captured stderr (stdout is not logged
 and successful runs are silent); the headless engine logs success at `info`
 (and stdout at `debug`) and failures at `warn`. Both streams are captured and truncated to **8 KiB** with a `...[truncated]`
-marker (the same limit applies to `test_completion_script`). Scripts that run
+marker (the same limit applies to **Test Script**). Scripts that run
 past `completion-script-timeout-ms` are reported with `timed_out: true` and the
 process is killed.
 

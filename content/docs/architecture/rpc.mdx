@@ -7,7 +7,7 @@ Risuko exposes a JSON-RPC 2.0 server over HTTP. The CLI uses this interface, and
 
 ## Connection
 
-The RPC server listens on `http://127.0.0.1:16800/jsonrpc` by default. Host, port, and secret come from the `rpc-host`, `rpc-listen-port`, and `rpc-secret` config keys. In the desktop app, **RPC Listen Port** and **RPC Secret** are under **Preferences > Advanced > RPC**, while `rpc-host` (`127.0.0.1` by default, or `0.0.0.0` for all IPv4 interfaces) is configured in `user.json` or via `risuko config set rpc-host`. Changing the address, port, or secret restarts the engine.
+The RPC server listens on `http://127.0.0.1:16800/jsonrpc` by default. Host, port, and secret come from the `rpc-host`, `rpc-listen-port`, and `rpc-secret` config keys. In the desktop app, **Server Address**, **RPC Listen Port** and **RPC Secret** are under **Preferences > Advanced > RPC**. **Server Address** sets `rpc-host`: **This device only** (`127.0.0.1`, the default) or **All network interfaces** (`0.0.0.0`, all IPv4 interfaces). Any other address is set in `user.json` or via `risuko config set rpc-host`. Changing the address, port, or secret restarts the engine.
 
 Besides `POST`, the same endpoint accepts `GET /jsonrpc?method=<name>&id=<id>&params=<base64(JSON array)>`. An optional `jsoncallback` query parameter wraps the response in JSONP. A `GET` with an `Upgrade: websocket` header opens a WebSocket instead (see below).
 
@@ -115,10 +115,13 @@ JSON-RPC method. `risuko.getGlobalStat`
 does count scheduled tasks in `numWaiting`, matching aria2's broad
 "not active yet" bucket. Besides the aria2 fields it also returns
 `numCompleted`, `numStoppedError` (stopped minus completed),
-`numScheduled`, and `numPaused`. Paused and scheduled tasks are also counted in
+`numScheduled`, `numScheduleMissed` (scheduled tasks that missed their start
+time), and `numPaused`. Paused and scheduled tasks are also counted in
 `numWaiting`.
 
 A status object gains a `mirrors` array when the task is an HTTP(S) download with two or more URIs. Each entry has `uri`, `completedLength`, `downloadSpeed` and `connections` (all strings) and a `status` of `active`, `idle` or `failing`. Other tasks have no `mirrors` key, and a `keys` list that leaves it out omits it. `risuko.getServers` returns one `{ "index", "servers" }` object per file; each server is `{ "uri", "currentUri", "downloadSpeed" }`, where `downloadSpeed` is the measured speed of that mirror in bytes per second (`"0"` when none is measured).
+
+An active torrent whose files are being checked has `verifiedLength` (the bytes checked so far, as a string). A media (yt-dlp) download that left out parts has `missingParts: true`.
 
 `risuko.setBtPeerBlocklist` full-replaces the process-wide BitTorrent IP/CIDR
 blocklist. Each string is a plain IP (`1.2.3.4`, `2001:db8::1`) or CIDR
@@ -270,6 +273,8 @@ When `rpc-secret` is empty, the `token:` prefix is still accepted (and stripped)
 
 With a secret set, none of these restrictions apply.
 
+The system option `rpc-allow-origin-all` (**Preferences > Advanced > RPC > Allow any website to access local RPC**, off by default) lifts the first restriction while `rpc-secret` is empty, so any website open on the device can view, add, control and delete downloads and change download settings. The other two restrictions still apply, websites stay within the [local path limits](#local-paths) even when `rpc-allow-any-dir` is on, and their calls to `shutdown`, `forceShutdown`, `setBtPeerBlocklist`, `addRoutingRule`, `updateRoutingRule` and `removeRoutingRule` fail with code `1`. The option is read when the engine starts and cannot be changed over RPC; set it in the app or in `system.json`.
+
 ## Local paths
 
 An RPC client can only ask the engine to save into the download folders and cannot make it read a local file, whether or not `rpc-secret` is set. The system option `rpc-allow-any-dir` lifts both limits. It is off by default, is shown as **Preferences > Advanced > RPC > Let RPC clients use any local path**, and cannot be changed over RPC (`changeGlobalOption` refuses it); set it in the app or in `system.json`.
@@ -305,4 +310,4 @@ Returns an array where each element is either `[result]` (success) or `{ "code",
 
 ## WebSocket Subscribe
 
-The server upgrades `GET /jsonrpc` requests with a `Connection: Upgrade` / `Upgrade: websocket` header to a WebSocket. When `rpc-secret` is configured, the socket does **not** stream push notifications until the client authenticates with a request carrying a valid `"token:<secret>"`. Once authenticated (or immediately when no secret is set), the engine streams JSON-RPC notifications for every task transition: `risuko.onDownloadStart`, `risuko.onDownloadPause`, `risuko.onDownloadStop`, `risuko.onDownloadComplete`, `risuko.onDownloadError`, `risuko.onBtDownloadComplete`. A connection receives the `risuko.` names until it sends a request over the socket whose method uses the `aria2.` prefix; from then on its notifications arrive as `aria2.onDownloadStart` and so on. (`system.listNotifications` lists each name under both prefixes.) Each notification carries `params: [{"gid": "<gid>"}]` and no `id`. `onDownloadComplete` adds `seeded`, which is `true` when the task finished by reaching its seeding goal and `false` for any other completion. `onBtDownloadComplete` adds `seeding`, which is `true` when the finished download keeps seeding (or, for eD2K, sharing) and `false` when the task stopped. Regular request/response calls also work over the same socket.
+The server upgrades `GET /jsonrpc` requests with a `Connection: Upgrade` / `Upgrade: websocket` header to a WebSocket. When `rpc-secret` is configured, the socket does **not** stream push notifications until the client authenticates with a request carrying a valid `"token:<secret>"`. Once authenticated (or immediately when no secret is set), the engine streams JSON-RPC notifications for every task transition: `risuko.onDownloadStart`, `risuko.onDownloadPause`, `risuko.onDownloadStop`, `risuko.onDownloadComplete`, `risuko.onDownloadError`, `risuko.onBtDownloadComplete`. A connection receives the `risuko.` names until it sends a request over the socket whose method uses the `aria2.` prefix; from then on its notifications arrive as `aria2.onDownloadStart` and so on. (`system.listNotifications` lists each name under both prefixes.) Each notification carries `params: [{"gid": "<gid>"}]` and no `id`. `onDownloadComplete` adds `seeded`, which is `true` when the task finished by reaching its seeding goal and `false` for any other completion. `onBtDownloadComplete` adds `seeding`, which is `true` when the finished download keeps seeding (or, for eD2K, sharing) and `false` when the task stopped. When **Check files again** in the app finds data missing in a finished torrent and it downloads again, `onDownloadStart` also carries `missing` (the missing bytes, a number) and `paused` (`false`). Regular request/response calls also work over the same socket.

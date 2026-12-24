@@ -73,6 +73,10 @@ risuko create-torrent ./my-folder -a https://tracker.example/announce
 risuko create-torrent ./my-folder -a https://tracker.example/announce --seed
 ```
 
+With an engine already running, such as the desktop app or `risuko serve`,
+`--seed` works only when `rpc-allow-any-dir` is on. Otherwise the engine refuses
+files that are already there.
+
 ### Download Media
 
 URLs from recognized media hosts are routed through yt-dlp automatically:

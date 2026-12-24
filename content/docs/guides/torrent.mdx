@@ -186,21 +186,27 @@ Toggling the global setting only affects newly added torrents; existing
 tasks keep the layout chosen at add time. When a task is removed with
 "delete files" enabled, Risuko reads the per-task layout flag (mirrored on
 the bt session handle) so it deletes the right paths regardless of the
-current global value.
+current global value. Files that another download in the list still uses are
+kept.
+
+A torrent cannot use a path that another torrent in the list already uses for a
+different file. Adding it, or selecting that file later, is refused, and a
+magnet link stops with error `504` once its metadata arrives. Choose another
+folder, or remove the other torrent from the list.
 
 ## Seeding Control
 
-By default, Risuko does **not** seed after a torrent completes (`keep-seeding` is `false` and `seed-time` / `seed-ratio` default to `0`). To enable seeding, turn on `keep-seeding`, or set a finite `seed-time` / `seed-ratio`:
+By default, Risuko does **not** seed after a torrent completes (`enable-seeding` is `false`). To seed every torrent, turn on **Seed after downloading** (`enable-seeding`). Seeding then stops at the first limit reached, `seed-ratio` (default `1.0`) or `seed-time` (in minutes, default `0`). A limit of `0` is ignored, and with both at `0` the ratio is `1.0`.
 
 ### Keep Seeding
 
 Seed indefinitely until the task is stopped manually:
 
 ```js
-await changeGlobalOption({ "keep-seeding": true });
+await changeGlobalOption({ "enable-seeding": true, "keep-seeding": true });
 ```
 
-When `keep-seeding` is enabled, the `seed-time` and `seed-ratio` limits are ignored.
+When the global `keep-seeding` is on, the global `seed-time` and `seed-ratio` limits are ignored.
 
 ### Seed Ratio
 
@@ -228,21 +234,23 @@ risuko download ./ubuntu.torrent --seed-time 60
 await addMagnet("magnet:?xt=...", { "seed-time": 60 });
 ```
 
-Per-task `seed-time` and `seed-ratio` accept numbers or numeric strings and
-override the global values for that task, including when changed later with
-`changeOption`.
+Per-task `seed-time` and `seed-ratio` accept numbers or numeric strings. A task
+with its own `keep-seeding`, `seed-time`, or `seed-ratio` ignores the global
+seeding settings, and a limit it leaves out is not taken from them. This also
+applies to values changed later with `changeOption`. In the desktop app, the
+**Seeding** tab of **Edit Task** sets the rule for one torrent.
 
-When a finished torrent reaches its seeding goal, or `keep-seeding` is off, the
-engine stops it instead of leaving it seeding invisibly. After a restart,
-`seed-time` is counted from when seeding resumes.
+When a finished torrent reaches its seeding goal, or is not set to seed, the
+engine stops it instead of leaving it seeding invisibly. Time already seeded
+counts toward `seed-time` after a pause or a restart.
 
 <Callout type="info">
-Seeding starts whenever `keep-seeding` is true, or `seed-time > 0`, or `seed-ratio > 0`. If `keep-seeding` is off, seeding stops when `seed-time` elapses or `seed-ratio` is reached, whichever comes first.
+With `enable-seeding` off, a torrent seeds only if the task itself has `keep-seeding` set to `true`, or a `seed-time` or `seed-ratio` above `0`. A limit set on a task applies even if the task also has `keep-seeding`.
 </Callout>
 
 ### Combined Limits
 
-When both `seed-time` and `seed-ratio` are set (and `keep-seeding` is off), seeding stops when **either** limit is reached first.
+When both `seed-time` and `seed-ratio` are set, seeding stops when **either** limit is reached first. The global limits apply only while the global `keep-seeding` is off.
 
 ## Creating Torrents
 
@@ -308,17 +316,19 @@ until you stop it, ignores task-routing rules, runs no completion script, and
 sends no completion events (because nothing was downloaded). The files are not
 hashed a second time: Risuko compares their sizes and modification times with
 what it recorded while hashing, and falls back to a normal check if any file
-changed. If seeding cannot start, the `.torrent` file is still saved and the
-dialog says why.
+changed. Risuko never writes to these files. If a check finds that they no
+longer match the torrent, the task stops with error `505`: put them back and
+resume, or remove the task. If seeding cannot start, the `.torrent` file is
+still saved and the dialog says why.
 
-With `--seed` on the command line, the CLI submits the torrent over JSON-RPC to
-the engine running on `--rpc-port` (or starts a temporary headless engine that
-runs until you press Ctrl+C). Because the RPC layer strips internal
-seed-in-place and completion-script override keys, CLI `--seed` hashes the
-files on add and does not suppress task-routing tag evaluation, completion
-events, or completion scripts. A running engine also requires the save folder
-to be inside its download folders unless **Let RPC clients use any local path**
-(`rpc-allow-any-dir`) is on.
+With `--seed` on the command line and no engine on `--rpc-port`, the CLI starts
+a temporary headless engine, which seeds the same way as the desktop app and
+runs until you press Ctrl+C. A running engine gets the torrent over JSON-RPC
+instead. It takes the existing files only with **Let RPC clients use any local
+path** (`rpc-allow-any-dir`) on; otherwise the command fails, and you can create
+the torrent in the desktop app to seed it from there. Over RPC the files are
+hashed on add, and task-routing tags, completion events, and completion scripts
+are not suppressed.
 
 ## Events
 
@@ -479,10 +489,11 @@ A finished torrent can skip that check. When a torrent completes with every
 piece on disk, Risuko flushes its data and records the size and modification
 time of each file in the session. If every file still has exactly that size and
 time at the next start, all pieces are marked present without hashing and the
-torrent starts seeding at once. Anything else gets the normal check: a changed
-or missing file, a torrent with only some files selected, or a torrent whose
-data once failed to flush to disk, which is checked on every start until the
-computer is restarted.
+torrent starts seeding at once. After a clean quit, an unfinished torrent, or
+one with only some files selected, can also skip hashing its verified pieces if
+none of its files changed. Anything else gets the normal check: a changed or
+missing file, or a torrent whose data once failed to flush to disk, which is
+checked on every start until the computer is restarted.
 
 A torrent counts as finished only after its data has been flushed to disk. If
 the flush fails, the torrent stops with an error and checks its files again
@@ -490,6 +501,11 @@ when you resume it. Three failed disk writes in a row also stop the torrent
 with an error until you resume it. A seeding torrent is stopped the same way
 after three failed reads of data a peer asked for, and has to be resumed by
 hand.
+
+To hash a torrent's files again, use **Check files again** in the task details
+of the desktop app, or in the **More actions** menu of the task details on
+Android. Missing or damaged data is downloaded again, and a paused torrent stays
+paused.
 
 ## Peer blocklist and PeerBanHelper
 
