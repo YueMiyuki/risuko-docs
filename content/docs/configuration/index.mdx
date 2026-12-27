@@ -284,7 +284,7 @@ In the apps: **File allocation**, **Rename duplicates**, and **Keep the server's
 | `auto-file-renaming` | `true` | When the target output file already exists, rename to `name.1.ext`, `name.2.ext`, … instead of overwriting |
 | `remote-time` | `false` | Stamp the local file mtime from the server's `Last-Modified` header on completion (per-task) |
 | `use-remote-file-time` | — | UI/global preference mirrored into per-task `remote-time` when set |
-| `m3u8-output-format` | `ts` | Container produced after concatenating HLS segments (`mp4` remuxes via `ffmpeg`; `ts` or any other value keeps the original transport stream). A stream with a separate sound track is joined with `ffmpeg` for either value, and the task fails without it |
+| `m3u8-output-format` | `ts` | Container produced after concatenating HLS segments (`mp4` remuxes via `ffmpeg`; `ts` or any other value keeps the original transport stream). Without `ffmpeg`, the file stays a `.ts` |
 | `file-category-dirs` | — | Per-category default directory overrides (object keyed by category id, e.g. `{ "video": "/downloads/video" }`); applied as a fallback when no [routing rule](/docs/guides/task-routing) matches |
 
 ### BitTorrent

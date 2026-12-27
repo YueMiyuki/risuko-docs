@@ -247,12 +247,12 @@ Searches the Soulseek network, browses and downloads the files users share, and 
 
 Downloads HTTP Live Streaming content:
 
-- Parses master and media M3U8 playlists (the highest-bandwidth variant is selected from a master playlist, or the one named by the per-task `m3u8-variant-url` option; a variant whose audio is a separate track is downloaded with its sound, joined by `ffmpeg`, and fails with error `540` when `ffmpeg` is not on `PATH`)
+- Parses master and media M3U8 playlists (the highest-bandwidth variant is selected from a master playlist, or the one named by the per-task `m3u8-variant-url` option; a variant whose audio is a separate track is downloaded with its sound)
 - Downloads segments concurrently (bounded by `split`, default `16`, and by `max-connection-per-server`) with per-segment retry. A segment file gets its name only once it is whole, and the segment temp dir (`.m3u8_<name>_<gid>_<hash>`) is stable per task and playlist, so resume works across restarts; it is removed when the task is removed. New URL tokens don't break the resume as long as the segment paths are distinct. Segments that finished are kept after an error or a pause, so a retry only fetches the rest, and the folder name is shortened to fit the 255-byte file name limit. In-progress downloads from older versions are migrated automatically
 - `.netrc` credentials are sent only to the host they are listed for (a `default` entry applies to any HTTPS host). Imported browser cookies are sent only to the host they belong to and its subdomains. Playlists are capped at 4 MiB and keys at 1 KiB
 - Honours the task's headers, referer, user agent, and cookies on playlist, key, and segment requests, and applies timeouts. fMP4/CMAF playlists (`EXT-X-MAP`) are not supported and are rejected
 - Decrypts AES-128-CBC segments (`EXT-X-KEY` with the default key format; a short hex `IV` is left-padded). Playlists that use SAMPLE-AES or another method, a different key format, an AES-128 key without a URI, or an invalid `IV` are rejected. A segment that can never succeed, such as an encrypted one over 512 MiB or a byte range the server ignores, fails at once instead of being retried
-- Concatenates segments into a single `.ts`, optionally remuxing to MP4 via `ffmpeg` when `m3u8-output-format` is `mp4`
+- Concatenates segments into a single `.ts`. A separate audio track (MPEG-TS, AAC, MP3, AC-3, or E-AC-3) is joined with the picture without `ffmpeg`. With `m3u8-output-format` set to `mp4`, the result is remuxed via `ffmpeg`
 - VOD only — live playlists (no `#EXT-X-ENDLIST`) are rejected
 
 ## FTP/SFTP
