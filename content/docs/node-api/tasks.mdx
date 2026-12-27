@@ -7,11 +7,13 @@ description: "Add downloads from Node.js (URLs, torrents, magnets, ED2K, HLS and
 
 All `add*` functions return a GID (Global ID) string that identifies the download task.
 
-`addUri`, `addTorrent`, and `addEd2k` have corresponding JSON-RPC methods. `addMagnet`, `addM3u8`, and `addFtp` are dedicated Node.js bindings that call the engine manager directly (over JSON-RPC those schemes are added via `risuko.addUri`). The reverse also applies: `addMedia`, `addMetalink`, `addNzb`, `changePosition`, `getServers`, `getVersion`, `getSessionInfo`, `forcePause`/`forcePauseAll`, `forceRemove`, `shutdown`/`forceShutdown`, `system.*`, the routing-rule methods, and `setBtPeerBlocklist` exist only over [JSON-RPC](/docs/architecture/rpc).
+`addUri`, `addTorrent`, and `addEd2k` have corresponding JSON-RPC methods. `addMagnet`, `addM3u8`, and `addFtp` are dedicated Node.js bindings that call the engine manager directly (over JSON-RPC those schemes are added via `risuko.addUri`). The reverse also applies: `addMetalink`, `addNzb`, `changePosition`, `getServers`, `getVersion`, `getSessionInfo`, `forcePause`/`forcePauseAll`, `forceRemove`, `shutdown`/`forceShutdown`, `system.*`, the routing-rule methods, `setBtPeerBlocklist`, and the `slsk*` Soulseek methods exist only over [JSON-RPC](/docs/architecture/rpc).
 
 ### addUri
 
-Download from one or more HTTP/HTTPS URLs (multiple URLs are treated as mirrors for the same file). Calling `addUri` with a single `thunder://`, `magnet:`, or `.meta4`/`.metalink` URI also dispatches to the matching handler.
+Download from one or more HTTP/HTTPS URLs (multiple URLs are treated as mirrors for the same file). A single link of another kind also goes to its handler: `thunder://`, `magnet:`, `.meta4`/`.metalink`, `.m3u8`/`.m3u`, `ed2k://`, `ftp://`/`ftps://`/`sftp://`, `adc://`/`adcs://`/`dchub://`/`nmdc://`, `gnutella://`/`gnet://`, `g2://`, or `slsk://`. A link to a video site such as YouTube, or any other HTTP(S) link added with `force-ytdlp`, is downloaded with `yt-dlp`, which must be in `PATH`.
+
+A `slsk://` download needs `slsk-enable` and `slsk-username` in `system.json`, and the password as `{ "password": "..." }` in `slsk-credentials.json` in the config directory.
 
 ```ts
 function addUri(
@@ -80,7 +82,7 @@ function addEd2k(
 
 ### addM3u8
 
-Download an M3U8/HLS stream.
+Download an M3U8/HLS stream. A stream with a separate sound track is downloaded with its sound; this needs `ffmpeg` in `PATH`, and the task fails without it.
 
 ```ts
 function addM3u8(
@@ -91,7 +93,7 @@ function addM3u8(
 
 ### addFtp
 
-Download from an FTP/SFTP server.
+Download from an FTP, FTPS, or SFTP server.
 
 ```ts
 function addFtp(
@@ -113,7 +115,7 @@ Options are passed as a flat object. String values follow the aria2 convention; 
 | `header` | HTTP headers (array of strings, or one newline-separated string) | `["Cookie: foo=bar"]` |
 | `user-agent` | User agent string | `"MyApp/1.0"` |
 | `all-proxy` | HTTP-profile proxy URL | `"http://proxy:8080"` |
-| `p2p-proxy` | P2P TCP proxy URL (BitTorrent / eD2K / Gnutella) | `"socks5h://127.0.0.1:1080"` |
+| `p2p-proxy` | P2P TCP proxy URL (BitTorrent / eD2K / ADC / Gnutella / G2) | `"socks5h://127.0.0.1:1080"` |
 | `referer` | HTTP referer | `"https://example.com"` |
 | `seed-ratio` | Seed ratio (BitTorrent and eD2K) | `"1.0"` |
 | `seed-time` | Seed time in minutes (BitTorrent and eD2K; number or numeric string) | `60` |
@@ -213,8 +215,8 @@ console.log(outcome.restarted, outcome.progressPreserved);
 - HTTP, media, m3u8, FTP, and similar tasks accept URI, directory, and filename
   changes. Thunder links in `uris` are decoded to HTTP. On an active task, any
   change to the URI list, `dir`, or `out` stops the worker, relocates any
-  `.part` file when possible, and starts it again. A new `dir` leaves the
-  finished files of a Metalink or Usenet task in the old folder. Changing one of these
+  `.part` file when possible, and starts it again. Metalink and Usenet tasks reject
+  `uris`, and a new `dir` leaves their finished files in the old folder. Changing one of these
   options does the same: `split`, `max-download-limit`, `header`,
   `all-proxy`, `proxy`, `no-proxy`, `user-agent`, `referer`, `cookie`,
   `max-connection-per-server`, `min-split-size`, `checksum`, `ftp-user`,
@@ -230,8 +232,8 @@ console.log(outcome.restarted, outcome.progressPreserved);
   `ed2k-enable-upload`, `ed2k-kad-port`, `bt-max-peers-per-torrent`,
   `bt-max-outstanding-per-peer`, `bt-ban-corrupt-peers`,
   `bt-ban-corrupt-strikes`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-enable-lsd`,
-  `bt-encryption-policy`, and `bt-listen-v6`. The desktop **Edit…** dialog
-  uses this API.
+  `bt-encryption-policy`, and `bt-listen-v6`. The **Edit…** dialog of the
+  desktop and Android apps uses the same operation.
 
 ## Queries
 
@@ -260,7 +262,7 @@ const partial = await tellStatus(gid, ["status", "completedLength"]);
 |-------|------|-------------|
 | `gid` | `string` | Global ID |
 | `status` | `string` | `"active"`, `"waiting"`, `"paused"`, `"scheduled"`, `"complete"`, `"removed"`, `"error"` |
-| `kind` | `string` | Protocol family: `"http"`, `"media"`, `"torrent"`, `"ed2k"`, `"m3u8"`, `"ftp"`, `"metalink"`, `"usenet"`, `"adc"`, `"gnutella"`, or `"g2"` |
+| `kind` | `string` | Protocol family: `"http"`, `"media"`, `"torrent"`, `"ed2k"`, `"m3u8"`, `"ftp"`, `"metalink"`, `"usenet"`, `"adc"`, `"gnutella"`, `"g2"`, or `"slsk"` |
 | `totalLength` | `string` | Total file size in bytes |
 | `completedLength` | `string` | Downloaded bytes |
 | `downloadSpeed` | `string` | Current download speed (bytes/s) |
@@ -279,7 +281,7 @@ const partial = await tellStatus(gid, ["status", "completedLength"]);
 | `missingParts` | `boolean` | Present and `true` when a media (yt-dlp) download skipped fragments, so parts of the video are missing |
 | `mirrors` | `object[]` | HTTP tasks with two or more URLs: one entry per mirror with `uri`, `completedLength`, `downloadSpeed`, `connections` and `status` (`"active"` while it has connections, `"idle"`, or `"failing"` after repeated failures), all numbers as strings. This is where the Node API exposes per-mirror speeds; there is no `getServers` |
 
-BitTorrent tasks include additional fields such as `infoHash`, `infoHashV2` (v2 and hybrid torrents), `metaVersion`, `bittorrent` (`info.name`, `info.dirName` when the folder name on disk differs, `comment`, numeric `creationDate`, `announceList`, `infoHash`, `infoHashV2`, and `metaVersion`), `seeder` (the string `"true"` or `"false"`), `numSeeders`, `swarmSeeders` and `swarmLeechers` (counts reported by trackers, present on active torrents when known), `pieceLength`, and `numPieces`. While the files of an active torrent are being checked, `verifiedLength` gives the bytes checked so far, out of `totalLength`. ED2K tasks include `ed2kLink`, `numPeers`, `ed2kKad`, and `seeder`; M3U8 tasks include `m3u8Link`; Usenet tasks include `usenet`, `usenetStage`, `usenetWarning`, and `usenetRepairFailure`. Multi-connection HTTP downloads (when `connections > 1` and `totalLength > 0`) include `chunkProgress`, an array of `{ completedLength, totalLength }` strings per chunk.
+BitTorrent tasks include additional fields such as `infoHash`, `infoHashV2` (v2 and hybrid torrents), `metaVersion`, `bittorrent` (`info.name`, `info.dirName` when the folder name on disk differs, `comment`, numeric `creationDate`, `announceList`, `infoHash`, `infoHashV2`, and `metaVersion`), `seeder` (the string `"true"` or `"false"`), `numSeeders`, `swarmSeeders` and `swarmLeechers` (counts reported by trackers, present on active torrents when known), `pieceLength`, and `numPieces`. While the files of an active torrent are being checked, `verifiedLength` gives the bytes checked so far, out of `totalLength`. ED2K tasks include `ed2kLink`, `numPeers`, `ed2kKad`, and `seeder`; M3U8 tasks include `m3u8Link`; Usenet tasks include `usenet`, `usenetStage`, `usenetWarning`, and `usenetRepairFailure`. Multi-connection HTTP downloads (`split` above `1`, a server that accepts range requests, and a file large enough to split) include `chunkProgress`, an array of `{ completedLength, totalLength }` strings per chunk.
 
 ### tellActive
 
@@ -343,7 +345,7 @@ function getFiles(gid: string): Promise<Record<string, unknown>[]>;
 
 ### getPeers
 
-Get connected peers for a BitTorrent download. Returns an empty array for non-BitTorrent tasks or unknown GIDs.
+Get connected peers for a BitTorrent download. Returns an empty array for non-BitTorrent tasks, tasks that aren't active, or unknown GIDs.
 
 ```ts
 function getPeers(gid: string): Promise<Record<string, unknown>[]>;

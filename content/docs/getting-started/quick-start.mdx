@@ -43,7 +43,7 @@ risuko download https://example.com/file.zip -H "Authorization: Bearer token123"
 ```
 
 <Callout type="info">
-An engine that is already running, such as the desktop app or `risuko serve`, treats the CLI like any other RPC client. `-d` must name a folder inside its download folders, and `-o` must stay inside the save folder (no path separators, `..` steps, or absolute paths). The temporary engine that `download` starts for itself uses `-d` as its download root so `-d` is unrestricted, though `-o` is still checked as a plain filename unless `rpc-allow-any-dir` is enabled in `system.json`. To allow any folder on a long-running engine, turn on "Let RPC clients use any local path" in Preferences > Advanced, or run `risuko config set rpc-allow-any-dir true` and restart `risuko serve`.
+An engine that is already running, such as the desktop app or `risuko serve`, treats the CLI like any other RPC client. `-d` must name a folder inside its download folders, and `-o` must stay inside the save folder (no path separators, `..` steps, or absolute paths). The temporary engine that `download` starts for itself uses `-d` as its download root so `-d` is unrestricted, though `-o` is still checked as a plain filename unless `rpc-allow-any-dir` is enabled in `system.json`. To allow any folder on a long-running engine, turn on "Let RPC clients use any local path" in **Settings > Advanced**, or run `risuko config set rpc-allow-any-dir true` and restart `risuko serve`.
 </Callout>
 
 ### Download a Torrent

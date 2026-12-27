@@ -9,7 +9,7 @@ destination is called a **sink**; you can route files to different sinks via
 succeeds.
 
 <Callout type="warn">
-Cloud upload sinks are managed through `risuko-core` and the **desktop app** (Preferences → Cloud Sinks). There you add, edit, test and remove sinks with all the fields below, choose the default sink, add, edit, enable, disable and remove routing rules, and watch, cancel and clear recent uploads. The rule form offers the task types `http`, `torrent`, `m3u8`, `ftp` and `ed2k`. The CLI and the Node.js API cannot manage sinks, and the engines they run, including `risuko serve`, do not upload.
+Cloud upload sinks are managed through `risuko-core` and the **desktop app** (**Settings > Cloud sinks**). There you add, edit, test and remove sinks with all the fields below, choose the default sink, add, edit, enable, disable and remove routing rules, and watch, cancel and clear recent uploads. **Routing rules** appears once there is a sink. The CLI and the Node.js API cannot manage sinks, and the engines they run, including `risuko serve`, do not upload.
 </Callout>
 
 ## Supported Protocols
@@ -25,6 +25,12 @@ Cloud upload sinks are managed through `risuko-core` and the **desktop app** (Pr
 
 Every sink shares the same envelope: a stable id, a display label, the
 protocol-specific config, a post-upload action, and an optional move target.
+
+A new SFTP or FTP sink can take a **Saved login**: the server, user name and
+password or key of another sink of the same protocol. These logins are also offered for
+downloads; see [Saved logins](/docs/configuration#saved-logins). If you change
+the server of a saved sink, its saved password or key is not reused: enter it
+again.
 
 ### WebDAV
 
@@ -67,7 +73,7 @@ protocol-specific config, a post-upload action, and an optional move target.
 | `port` | no | Defaults to `21` (use `990` for implicit FTPS) |
 | `username` | no | Defaults to `anonymous` |
 | `password` | no | Defaults to `risuko@` when empty (anonymous convention). Persisted in the OS keychain |
-| `basePath` | no | Remote base directory (created on demand) |
+| `basePath` | no | Remote base directory (created on demand). Empty or `/` is the folder you land in after signing in; a path such as `/uploads` starts at the server root |
 | `secure` | no | When true, uses FTPS: implicit TLS on port `990`, explicit TLS (`AUTH TLS`) on any other port |
 | `insecure` | no | Skip TLS certificate verification when `secure` is enabled |
 
@@ -82,6 +88,9 @@ local file:
 | `trash` | Delete the local file (a permanent delete, not the OS trash) |
 | `move` | Move the file into a configured directory (set `moveTarget`) |
 
+In the sink form this is **After upload**: **Keep local file**, **Delete local
+file**, or **Move to folder** with **Move to**.
+
 If a move target directory does not exist, Risuko creates it. Moves across
 filesystems fall back to copy + delete; the copy has a `.part` suffix until it
 is complete.
@@ -94,24 +103,19 @@ moved or deleted out from under active swarms.
 
 When a download finishes, Risuko picks one sink (or none) using this order:
 
-1. **Per-task override** — if the task carries the `upload-sink-id` option
-   (internal/core tasks only: `upload-sink-id` is silently stripped from
-   JSON-RPC task options and is not exposed in the desktop Add Task dialog).
-   This fails closed: when the referenced sink no longer exists the file is
-   not uploaded at all, instead of being rerouted through rules or the default
-2. **First matching rule** — rules are evaluated in array order; the first
+1. **First matching rule** — rules are evaluated in array order; the first
    one that matches wins
-3. **Default sink** — falls through to whichever sink was marked default. The
+2. **Default sink** — falls through to whichever sink was marked default. The
    first sink you add is marked default
 
-A rule can filter on:
+A rule has a **Label**, a sink (**Send to sink**) and can filter on:
 
 | Field | Description |
 |-------|-------------|
-| `categories` | File-category names (`music`, `video`, `image`, `document`, `compressed`, `program`) |
+| `categories` | File-category names (`music`, `video`, `image`, `document`, `compressed`, `program`); the form shows `compressed` as **Archive** |
 | `extensions` | Lowercase file extensions without a leading dot (e.g. `mp4`, `iso`) |
-| `minSize` / `maxSize` | Inclusive size bounds in bytes |
-| `taskKinds` | Task kinds, matched case-insensitively: `http`, `media`, `torrent`, `ed2k`, `m3u8`, `ftp`, `metalink`, `usenet`, `adc`, `gnutella`, `g2` |
+| `minSize` / `maxSize` | Inclusive size bounds in bytes (the form takes **File size (MB)**) |
+| `taskKinds` | Task kinds, matched case-insensitively: `http`, `media`, `torrent`, `ed2k`, `m3u8`, `ftp`, `metalink`, `usenet`, `slsk`, `adc`, `gnutella`, `g2` |
 
 A rule with no fields matches everything. Disabled rules are skipped.
 
@@ -120,28 +124,26 @@ A rule with no fields matches everything. Disabled rules are skipped.
 The upload manager runs a bounded job queue with a default concurrency of
 **2**. The limit is stored with the sinks as `max_concurrency` (clamped to
 `1..=16`) and read when the app starts, but nothing in the app changes it:
-there is no preference or command for it, so uploads run two at a time.
+there is no setting or command for it, so uploads run two at a time.
 
 ## Job Lifecycle
 
-Each scheduled upload becomes an **`UploadJob`** that emits core events as
-its status changes:
+Each scheduled upload becomes an **`UploadJob`** with one of these statuses:
 
-| Event | When |
+| Status | When |
 |-------|------|
-| `engine:upload-queued` | Job enqueued, waiting for a permit |
-| `engine:upload-start` | Job picked up by a worker |
-| `engine:upload-complete` | Sink reported success |
-| `engine:upload-error` | Sink returned an error |
-| `engine:upload-cancelled` | Job cancelled — while still queued or in-flight |
+| **Queued** | Job enqueued, waiting for a permit |
+| **Uploading** | Job picked up by a worker |
+| **Done** | Sink reported success |
+| **Failed** | Sink returned an error |
+| **Cancelled** | Job cancelled — while still queued or in-flight |
 
-Live byte progress is folded into job snapshots returned by
-`list_upload_jobs` — the UI does not receive a separate event per
-flushed chunk.
+**Recent uploads** in **Settings > Cloud sinks** lists up to 20 jobs,
+unfinished ones first, with the progress of running ones. **Clear** removes the
+finished ones.
 
-Jobs can be cancelled at any point, including while still queued. On desktop
-shutdown, active uploads are waited on briefly to finish cleanly before
-remaining jobs are cancelled. Only the most recent 200 finished jobs
+Jobs can be cancelled (**Cancel upload**) at any point, including while still
+queued. The job list is not saved: quitting the app ends unfinished uploads. Only the most recent 200 finished jobs
 (complete / failed / cancelled) are kept; older ones are pruned. Queued and
 active jobs are never evicted.
 
@@ -178,7 +180,7 @@ Every sink implements a quick `test()` round-trip:
   blank); a missing directory still passes
 - **FTP** — connect + login + `PWD`
 
-Use the **Test** button on any saved sink in **Preferences → Cloud Sinks** to
+Use the **Test** button on any saved sink in **Settings > Cloud sinks** to
 verify credentials and connectivity.
 
 ## Persistence

@@ -218,8 +218,9 @@ which file.
 
 ### Retry failed downloads and run a script on completion
 
-`risuko serve` and the temporary engine started by `download` apply these
-`user.json` settings (see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts)):
+`risuko serve` applies these `user.json` settings. The temporary engine started
+by `download` runs the script too, but `download` fails at the first error and
+does not wait for a retry (see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts)):
 
 ```bash
 risuko config set auto-retry true

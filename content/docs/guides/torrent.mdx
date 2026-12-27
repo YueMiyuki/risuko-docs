@@ -99,8 +99,10 @@ separated by commas, with `a-b` ranges.
 const gid = await addTorrent(data, { dir: "/downloads", "select-file": "1-3,7" });
 ```
 
-The desktop app sets it from the file list in the **Add Task** dialog for
-both `.torrent` files and magnets.
+The desktop app sets it from the file list in the **New task** dialog for
+both `.torrent` files and magnets, and Android offers that list for a single
+magnet link. Both can change it later on the **Files** tab of the task details,
+then **Save**.
 
 - Indices follow the file list shown by `getFiles`, which hides BEP-47
   padding files, so padding entries are never counted.
@@ -170,8 +172,9 @@ name remotely, so only the URL's host is checked.
 By default, multi-file torrents are written under `<dir>/<torrent-name>/...`.
 Single-file torrents are always written directly under `<dir>/`.
 
-To flatten multi-file torrents into the download directory, disable
-`bt-create-subfolder`:
+To flatten multi-file torrents into the download directory, turn off **Put
+multi-file torrents in their own folder** in **Settings > P2P > BitTorrent**,
+or disable `bt-create-subfolder`:
 
 ```js
 await changeGlobalOption({ "bt-create-subfolder": false });
@@ -184,7 +187,7 @@ risuko config set bt-create-subfolder false
 The same option is accepted per-task and overrides the global default.
 Toggling the global setting only affects newly added torrents; existing
 tasks keep the layout chosen at add time. When a task is removed with
-"delete files" enabled, Risuko reads the per-task layout flag (mirrored on
+**Delete the files too** checked, Risuko reads the per-task layout flag (mirrored on
 the bt session handle) so it deletes the right paths regardless of the
 current global value. Files that another download in the list still uses are
 kept.
@@ -196,11 +199,11 @@ folder, or remove the other torrent from the list.
 
 ## Seeding Control
 
-By default, Risuko does **not** seed after a torrent completes (`enable-seeding` is `false`). To seed every torrent, turn on **Seed after downloading** (`enable-seeding`). Seeding then stops at the first limit reached, `seed-ratio` (default `1.0`) or `seed-time` (in minutes, default `0`). A limit of `0` is ignored, and with both at `0` the ratio is `1.0`.
+By default, Risuko does **not** seed after a torrent completes (`enable-seeding` is `false`). To seed every torrent, turn on **Seed after downloading** (`enable-seeding`) in **Settings > P2P > BitTorrent**. Seeding then stops at the first limit reached, `seed-ratio` (default `1.0`) or `seed-time` (in minutes, default `0`). A limit of `0` is ignored, and with both at `0` the ratio is `1.0`.
 
 ### Keep Seeding
 
-Seed indefinitely until the task is stopped manually:
+Seed indefinitely until the task is stopped manually (**Seed until stopped by hand** in the same settings block):
 
 ```js
 await changeGlobalOption({ "enable-seeding": true, "keep-seeding": true });
@@ -238,7 +241,9 @@ Per-task `seed-time` and `seed-ratio` accept numbers or numeric strings. A task
 with its own `keep-seeding`, `seed-time`, or `seed-ratio` ignores the global
 seeding settings, and a limit it leaves out is not taken from them. This also
 applies to values changed later with `changeOption`. In the desktop app, the
-**Seeding** tab of **Edit Task** sets the rule for one torrent.
+**Seeding** tab of **Edit task**, or **Seeding** under **Advanced options** in
+**New task**, sets the rule for one torrent: **Use the global setting**, **Seed
+until I stop it**, **Stop at a ratio or after a time**, or **Don't seed**.
 
 When a finished torrent reaches its seeding goal, or is not set to seed, the
 engine stops it instead of leaving it seeding invisibly. Time already seeded
@@ -261,22 +266,25 @@ deliberately not available over JSON-RPC.
 
 ### Desktop App
 
-Use the **Create Torrent** button in the **Add Task** dialog.
+Use the **Create torrent…** button in the **New task** dialog.
 
 | Field | Notes |
 |-------|-------|
-| **File** / **Folder** | The data to share. Symbolic links and `.DS_Store`, `Thumbs.db`, and `desktop.ini` are left out |
-| **Save the .torrent file to** | Defaults to your configured download folder (`dir`). The file is named `<name>.torrent`, or `<name> (1).torrent` and so on when that name is taken |
-| **Format** | **Hybrid (v1 + v2)** (default), **v2 only**, or **v1 only**. Piece size is chosen automatically from the total size |
-| **Trackers** | One URL per line; each non-empty line becomes its own tier |
-| **Comment** | Optional comment stored in the torrent |
+| **File** / **Folder** | The data to share. Symbolic links, `.risuko-parts` folders, `.DS_Store`, `Thumbs.db`, and `desktop.ini` are left out |
+| **Save the .torrent file to** | Defaults to the folder that holds the chosen file or folder. The file is named `<name>.torrent`, or `<name> (1).torrent` and so on when that name is taken |
+| **Format** | **Hybrid (v1 + v2)** (default), **v2 only**, or **v1 only** |
+| **Piece size** | **Auto** (default, chosen from the total size) or a fixed size from 16 KB to 32 MB |
+| **Trackers** | One URL per line; a blank line starts a new tier |
+| **Comment** | Optional comment stored in the torrent. Under **More options** |
+| **Web seeds** | HTTP links to the same files, one per line. Under **More options** |
+| **Source** | The `source` tag that some private trackers require. Under **More options** |
 | **Private torrent** | Sets the `private` flag |
 | **Start seeding** | On by default. See [Seeding in place](#seeding-in-place) |
 
-For custom piece sizes, web seeds (`url-list`), source tags, multi-URL tiers,
-and hybrid padding warnings, use [`risuko create-torrent`](#command-line).
+When a hybrid torrent would hold more padding than data, the dialog warns and
+offers **Use v2**.
 
-Hashing shows a progress bar and can be cancelled by closing the dialog. When
+Hashing shows a progress bar, and **Cancel** stops it. When
 it finishes, the dialog shows where the `.torrent` file was saved and a button
 to copy the magnet link.
 
@@ -312,7 +320,7 @@ the data, so peers are served from the original files and nothing is copied or
 downloaded.
 
 In the desktop app, Risuko seeds directly in process: the task keeps seeding
-until you stop it, ignores task-routing rules, runs no completion script, and
+until you stop it, ignores the **Folders by file name** rules, runs no completion script, and
 sends no completion events (because nothing was downloaded). The files are not
 hashed a second time: Risuko compares their sizes and modification times with
 what it recorded while hashing, and falls back to a normal check if any file
@@ -327,8 +335,8 @@ runs until you press Ctrl+C. A running engine gets the torrent over JSON-RPC
 instead. It takes the existing files only with **Let RPC clients use any local
 path** (`rpc-allow-any-dir`) on; otherwise the command fails, and you can create
 the torrent in the desktop app to seed it from there. Over RPC the files are
-hashed on add, and task-routing tags, completion events, and completion scripts
-are not suppressed.
+hashed on add, and the tags of the **Folders by file name** rules, completion
+events, and completion scripts are not suppressed.
 
 ## Events
 
@@ -367,14 +375,18 @@ const peers = await getPeers(gid);
 the client decoded from its peer ID when that follows the Azureus or Shadow
 convention.
 
+The desktop and Android apps list a torrent's peers on the **Peers** tab of its
+details.
+
 ## Connections and Encryption
 
 Outbound peers are dialled over TCP first, falling back to µTP on the same
 UDP port as the listener when the TCP dial or handshake fails. Peers reached
 through a BEP-55 hole-punch rendezvous are dialled over µTP first. Inbound
-TCP and µTP connections are both accepted. With `bt-listen-v6` enabled (off by
-default; set in `system.json` or via `risuko config set bt-listen-v6 true`,
-applied after an engine restart), Risuko also listens for IPv6 peers over both
+TCP and µTP connections are both accepted. With **Listen on IPv6**
+(`bt-listen-v6`) enabled (off by default; in **Settings > P2P > Ports**, in
+`system.json`, or via `risuko config set bt-listen-v6 true`, applied after an
+engine restart), Risuko also listens for IPv6 peers over both
 TCP and µTP.
 
 The µTP transport implements LEDBAT congestion control, selective ACKs,
@@ -383,7 +395,9 @@ discovery: packets start at a conservative size and grow using
 don't-fragment probes where the OS allows toggling that flag.
 
 Message Stream Encryption (MSE/PE, RC4) works over both TCP and µTP and is
-controlled by `bt-encryption-policy`:
+controlled by `bt-encryption-policy` (**Encryption** in **Settings > P2P >
+BitTorrent**: **Prefer encryption**, **Require encryption**, or **Plaintext
+only**):
 
 | Value | Outbound | Inbound |
 |-------|----------|---------|
@@ -396,13 +410,15 @@ extension handshake sets `e=1` to tell peers this client prefers encryption.
 
 ## Port Forwarding
 
-With `bt-enable-upnp` on (default `true`; configured in `system.json` or via
-`risuko config set`, applied after an engine restart), Risuko asks the router
+With **Open the port on the router** (`bt-enable-upnp`) on (default `true`; in
+**Settings > P2P > Ports**, in `system.json`, or via `risuko config set`,
+applied after an engine restart), Risuko asks the router
 to forward the BitTorrent listen port over TCP and the µTP and DHT ports over
 UDP. UPnP IGD, NAT-PMP, and PCP run side by side; NAT-PMP and PCP talk to the
 IPv4 default gateway. Mappings are renewed before they expire and removed when
 the engine stops. `bt-upnp-lease` (default `300` seconds, `0` for the default)
-sets the lease that is asked for. While eD2K uploads are running, the same
+sets the lease that is asked for; **Port mapping lease (seconds)** in the app
+takes 60 to 86400. While eD2K uploads are running, the same
 setting also forwards the eD2K TCP port and the Kad UDP port.
 
 The public address the router reports also feeds the external IP vote (BEP-24).
@@ -412,7 +428,7 @@ proxy.
 ## Trackers
 
 HTTP(S) and UDP trackers from `announce`, `announce-list`, `tr=` magnet
-parameters, and `bt-tracker` are used together. `announce-list` tiers follow
+parameters, and `bt-tracker` (**Settings > P2P > Trackers**) are used together. `announce-list` tiers follow
 BEP-12. Without a proxy or fixed source address, each tracker is announced
 over IPv4 and IPv6 separately and the peer lists are merged (BEP-7). The path
 and query of a `udp://` tracker URL, such as a passkey, are sent with UDP
@@ -442,27 +458,31 @@ dialled on loopback.
 ## P2P Proxy
 
 BitTorrent traffic uses the **P2P proxy** profile, not the HTTP download
-proxy. Configure it in **Preferences -> Advanced -> Proxy**. SOCKS5 or SOCKS5H
+proxy. Configure it in **Settings > Network and proxy > Proxy**. SOCKS5 or SOCKS5H
 is required for DHT, UDP trackers, and µTP; an HTTP proxy only covers TCP
 peers and HTTP tracker announces. See the [Proxy Support guide](/docs/guides/proxy).
 
 ## Speed Limits and Corrupt Peers
 
 `max-overall-download-limit` is one budget shared with every other protocol,
-and `max-overall-upload-limit` caps BitTorrent and eD2K uploads. The per-task
+and `max-overall-upload-limit` caps BitTorrent, eD2K, and Soulseek uploads. The per-task
 `max-download-limit` and `max-upload-limit` apply to a single torrent.
-`bt-upload-rate-limit` is a separate upload cap (configured in `system.json`,
-via CLI, or via RPC; `0` for no separate cap) on the same uploads; the smaller
+`bt-upload-rate-limit` is a separate upload cap (**BitTorrent upload limit** in
+**Settings > P2P > BitTorrent**, `system.json`, CLI, or RPC; `0` for no separate
+cap) on the same uploads; the smaller
 non-zero of it and `max-overall-upload-limit` applies. All of these, and size
 suffixes such as `512K`, take effect on running torrents through
-`changeGlobalOption` and `changeOption` without a restart.
+`changeGlobalOption` and `changeOption` without a restart. In the app, the
+saved global limits apply only while **Limit the speed** is on (**Settings >
+Downloads > Speed**).
 
 A peer whose data fails a piece hash check gets a strike only when Risuko is
 certain it was to blame: it was the only contributor to the failed piece, or
 its blocks differ from the later verified copy. At `bt-ban-corrupt-strikes`
 (default `3`) its IP is banned for the rest of the session in every torrent.
 WebSeeds never get strikes. Set `bt-ban-corrupt-peers` to `false` to turn bans
-off. Both keys need an engine restart.
+off. Both keys need an engine restart. In the app they are **Bad pieces before a
+ban** and **Ban peers that send corrupt data** in **Settings > P2P > Peers**.
 
 A peer is disconnected when it sends a bitfield of the wrong length or more than
 four bitfields. With the Fast Extension, a second `Bitfield`, `HaveAll`, or
@@ -471,7 +491,8 @@ four bitfields. With the Fast Extension, a second `Bitfield`, `HaveAll`, or
 On shutdown every torrent is stopped in parallel (10 s overall bound), so
 trackers receive `stopped`. All torrents share a budget of live peer
 connections plus pending dials (`bt-max-connections`, default 400, range
-20-5000; configured in `system.json`, via CLI, or via RPC). It applies live
+20-5000; **Peer connections in total** in **Settings > P2P > Peers**, or set in
+`system.json`, via CLI, or via RPC). It applies live
 without an engine restart, is capped at half the open-file limit on Linux,
 macOS, and Android, and lowering it never drops open connections, it only holds
 back new ones. A small reserve
@@ -502,9 +523,9 @@ with an error until you resume it. A seeding torrent is stopped the same way
 after three failed reads of data a peer asked for, and has to be resumed by
 hand.
 
-To hash a torrent's files again, use **Check files again** in the task details
-of the desktop app, or in the **More actions** menu of the task details on
-Android. Missing or damaged data is downloaded again, and a paused torrent stays
+To hash a torrent's files again, use **Check files again** in the **More
+actions** menu of the task (also the right-click menu in the desktop app; in the
+task details on Android). Missing or damaged data is downloaded again, and a paused torrent stays
 paused.
 
 ## Peer blocklist and PeerBanHelper
@@ -514,8 +535,9 @@ process-wide IPv4/IPv6 CIDR blocklist. Matching connected peers are
 disconnected immediately.
 
 To drive that list from [PeerBanHelper](https://github.com/PBH-BTN/PeerBanHelper),
-enable **PeerBanHelper** in **Preferences -> Advanced**, set a listen port
-(default `16801`) and RPC token, then add an Aria2Next downloader in
+turn on **Enable PeerBanHelper API** in **Settings > Advanced >
+PeerBanHelper**, set **PeerBanHelper port** (default `16801`) and
+**PeerBanHelper token**, then add an Aria2Next downloader in
 PeerBanHelper pointed at `http://127.0.0.1:16801/jsonrpc`. The extra listener
 is startup-only, binds the same address as the RPC server (`rpc-host`), and
 reports `product: "aria2-next"` from `getVersion`. It only answers the calls

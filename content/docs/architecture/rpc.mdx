@@ -7,11 +7,11 @@ Risuko exposes a JSON-RPC 2.0 server over HTTP. The CLI uses this interface, and
 
 ## Connection
 
-The RPC server listens on `http://127.0.0.1:16800/jsonrpc` by default. Host, port, and secret come from the `rpc-host`, `rpc-listen-port`, and `rpc-secret` config keys. In the desktop app, **Server Address**, **RPC Listen Port** and **RPC Secret** are under **Preferences > Advanced > RPC**. **Server Address** sets `rpc-host`: **This device only** (`127.0.0.1`, the default) or **All network interfaces** (`0.0.0.0`, all IPv4 interfaces). Any other address is set in `user.json` or via `risuko config set rpc-host`. Changing the address, port, or secret restarts the engine.
+The RPC server listens on `http://127.0.0.1:16800/jsonrpc` by default. Host, port, and secret come from the `rpc-host`, `rpc-listen-port`, and `rpc-secret` config keys. In the app, **Reachable from**, **Port** and **Secret** are under **Settings > Advanced > RPC**. **Reachable from** sets `rpc-host`: **This device only** (`127.0.0.1`, the default) or **All network interfaces** (`0.0.0.0`, all IPv4 interfaces). Any other address is set in `user.json` or via `risuko config set rpc-host`. Changing the address, port, or secret restarts the engine. An address other than loopback needs a non-empty `rpc-secret`.
 
 Besides `POST`, the same endpoint accepts `GET /jsonrpc?method=<name>&id=<id>&params=<base64(JSON array)>`. An optional `jsoncallback` query parameter wraps the response in JSONP. A `GET` with an `Upgrade: websocket` header opens a WebSocket instead (see below).
 
-To block DNS rebinding, requests whose `Host` header names a DNS host other than `localhost` or the configured `rpc-host` are rejected with `403 Forbidden`. IP literals are always accepted, so with `rpc-host` set to `0.0.0.0` a remote client has to address the machine by its IP address rather than by a host name. Request bodies are limited to 32 MiB.
+To block DNS rebinding, requests whose `Host` header names a DNS host other than `localhost` or the configured `rpc-host` are rejected with `403 Forbidden`. IP literals are always accepted, so with `rpc-host` set to `0.0.0.0` a remote client has to address the machine by its IP address rather than by a host name. Request bodies are limited to 32 MiB. The server holds at most 512 connections and closes an HTTP connection that sends no request headers for 60 seconds.
 
 ## Request Format
 
@@ -62,19 +62,21 @@ To block DNS rebinding, requests whose `Host` header names a DNS host other than
 | `risuko.changePosition` | `[gid, pos?, how?]` | New position |
 | `risuko.updateTask` | `[gid, patch]` | `{ restarted, trackersAdded, progressPreserved }` |
 
+`risuko.addUri` refuses ADC, Gnutella and G2 links. Several URIs in one call are mirrors of one file and must all be `http` or `https`.
+
 `risuko.addMedia` requires an `http://` or `https://` URL (other schemes are rejected with `-32602`) from supported media sites (downloaded via yt-dlp). Other `http(s)` URLs are rejected with "Not a supported media URL" unless the `force-ytdlp` option is set. Methods that take a `gid` also accept a unique GID prefix of at least 4 characters.
 
 `risuko.addTorrent` takes the `uris` argument for aria2 compatibility but ignores it. `risuko.addMetalink` accepts a standard-base64 Metalink document (`.meta4` / `.metalink`). `risuko.updateTask` applies a `{ uris, dir, out, trackers, options }` patch; see [updateTask](/docs/node-api/tasks#updatetask).
 
-Task options are filtered before they reach the engine. The following option keys are silently stripped without an error in every add call, in `changeOption` and `changeGlobalOption`, and in the `options` of an `updateTask` patch: `risuko-completion-script-*` (the entire completion-script family), `usenet-profiles`, `upload-sink-id`, `risuko-seed-in-place`, `risuko-rpc-untrusted`, `risuko-resumed`, and `risuko-cookie-mirrors`. Names are compared with case and punctuation ignored, and any option name containing non-ASCII characters is dropped too, so blocked keys cannot be smuggled in under another spelling. Options that name a local path or redirect network traffic are checked as described in [Authentication](#authentication) and [Local paths](#local-paths).
+Task options are filtered before they reach the engine. The following option keys are silently stripped without an error in every add call, in `changeOption` and `changeGlobalOption`, and in the `options` of an `updateTask` patch: `risuko-completion-script-*` (the entire completion-script family), `usenet-profiles`, `upload-sink-id`, `risuko-seed-in-place`, `risuko-rpc-untrusted`, `risuko-resumed`, and `risuko-cookie-mirrors`. Names are compared with case and punctuation ignored, and any option name containing non-ASCII characters is dropped too, so blocked keys cannot be smuggled in under another spelling. A secret option sent back as the `********` mask is dropped too. Soulseek settings (`slsk-*`) are refused with `-32602`. While Soulseek is set up, `changeGlobalOption` also refuses to change `p2p-proxy`, `p2p-no-proxy`, `doh-enable`, `doh-url`, `doh-bootstrap` and `doh-fallback`. Options that name a local path or redirect network traffic are checked as described in [Authentication](#authentication) and [Local paths](#local-paths).
 
 `risuko.addNzb` accepts a standard-base64 NZB document, not a URL. It creates
 one Usenet task from the parsed manifest. The options object may select a
 non-secret provider reference or cleanup policy. Provider credentials and
 archive passwords (`username`, `password`, `usenet-username`,
 `usenet-password`, `archive-password`, `usenet-archive-password`) are silently
-stripped from the options rather than rejected. Configure those in the desktop
-app's Provider Profiles editor instead.
+stripped from the options rather than rejected. Set a provider's login in the
+app under **Settings > Usenet > Providers** instead.
 
 ```json
 {
@@ -110,7 +112,7 @@ app's Provider Profiles editor instead.
 | `risuko.getSessionInfo` | — | Session info object |
 
 `risuko.tellWaiting` returns waiting and paused tasks. Scheduled tasks are an
-application-core list (`list_tasks(TaskViewFilter::Scheduled, ...)`), not a
+application-core list (`list_tasks` with `TaskFilter::Scheduled`), not a
 JSON-RPC method. `risuko.getGlobalStat`
 does count scheduled tasks in `numWaiting`, matching aria2's broad
 "not active yet" bucket. Besides the aria2 fields it also returns
@@ -179,10 +181,29 @@ A rule has the shape:
 }
 ```
 
-`id` is required on every rule. `pattern` is a case-insensitive glob (`glob` crate syntax) matched against
+`addRoutingRule` also assigns an `id` when it is left out; `updateRoutingRule` needs the rule's `id`. `pattern` is a case-insensitive glob (`*`, `?`, `[a-z]`, `[!a-z]`) matched against
 the inferred filename only — not the URL or directory. A trailing `.part` on the filename is ignored.
 
 Unless `rpc-allow-any-dir` is on, a rule's `dir` must be inside the download folders (see [Local paths](#local-paths)).
+
+### Soulseek
+
+Searching, browsing and downloading need **Use Soulseek** turned on, with an account set under **Settings > P2P > Soulseek**. `risuko.addUri` also takes `slsk://` links.
+
+| Method | Parameters | Returns |
+|--------|-----------|---------|
+| `risuko.slskStatus` | — | Status object |
+| `risuko.slskSearch` | `[query, { timeout?, limit? }?]` | `{ query, results, files }` once the search ends |
+| `risuko.slskSearchStart` | `[query]` | `{ id }` |
+| `risuko.slskSearchPoll` | `[id, cursor?]` | `{ id, query, state, elapsed, responses, files, next, results }` |
+| `risuko.slskSearchStop` | `[id, remove?]` | Boolean |
+| `risuko.slskBrowse` | `[user]` | `{ username, folders }` |
+| `risuko.slskDownloadFiles` | `[user, files[], folder?, options?]` | GID array |
+| `risuko.slskDownloadFolder` | `[user, folder, options?]` | GID array |
+| `risuko.addSlsk` | `[user, path, size?, options?]` | GID string |
+| `risuko.slskCancelUpload` | `[user, path]` | Boolean |
+
+`slskSearch` waits up to `timeout` seconds (10 by default, 1 to 60) and returns up to `limit` files (500 by default, at most 2000). A search begun with `slskSearchStart` runs for up to 90 seconds; pass the returned `next` as the `cursor` of the following poll. In the search replies, the top-level `files` is a count. Each entry of the `files[]` passed to `slskDownloadFiles` is `{ path, size }`. One download call takes at most 5000 files.
 
 ## Example: curl
 
@@ -244,7 +265,7 @@ Aria2Next compatibility mode:
 - Task queries (`tellActive`, `tellWaiting`, `tellStopped`) on the PeerBanHelper listener omit non-essential sensitive fields (`options`, task credentials, and private paths) beyond what PeerBanHelper needs
 - WebSocket notifications on this listener use the `aria2.` prefix
 
-In PeerBanHelper, add an **Aria2Next** downloader pointed at
+In the app, **Enable PeerBanHelper API**, **PeerBanHelper port** and **PeerBanHelper token** are under **Settings > Advanced > PeerBanHelper**. In PeerBanHelper, add an **Aria2Next** downloader pointed at
 `http://127.0.0.1:16801/jsonrpc` (or the configured port) and set the RPC token
 to `pbh-rpc-secret`. These keys are startup-only.
 
@@ -263,32 +284,34 @@ When `rpc-secret` is set, every call must prefix its `params` array with `"token
 
 The token is stripped from `params` before dispatch.
 
-On first run the engine generates a random 256-bit (64 hex character) `rpc-secret` and saves it in `system.json` together with an `rpc-secret-initialized` marker. A secret you later clear on purpose stays cleared. Installs that upgrade with an empty secret get one generated too, so third-party aria2 clients (AriaNg and similar) need the token from `system.json` or the app's settings page.
+On first run the engine generates a random 256-bit (64 hex character) `rpc-secret` and saves it in `system.json` together with an `rpc-secret-initialized` marker. A secret you later clear on purpose stays cleared. Installs that upgrade with an empty secret get one generated too, so third-party aria2 clients (AriaNg and similar) need the token from `system.json` or **Settings > Advanced > RPC > Secret**.
 
 When `rpc-secret` is empty, the `token:` prefix is still accepted (and stripped) for compatibility with aria2 clients that always send one, but the server also:
 
-- rejects requests from web-page origins (`http`/`https` origins that are not loopback or `risuko://`, `null`, and `file`) and cross-site fetches with `403 Forbidden`
+- rejects requests from web-page origins (`http`/`https` origins that are not loopback or `risuko://`, `null`, and `file`) and cross-site fetches with `403 Forbidden`; browser extensions are accepted
 - rejects state-changing methods sent via `GET` (read-only methods such as `tellStatus` still work, and `jsoncallback` is ignored)
-- rejects (with `-32602`) setting any of the 15 network-redirection options (`NO_SECRET_BLOCKED_GLOBAL_OPTIONS`) across both global (`changeGlobalOption`) and per-task RPC options: `doh-enable`, `doh-url`, `doh-bootstrap`, `doh-fallback`, `proxy`, `all-proxy`, `http-proxy`, `https-proxy`, `ftp-proxy`, `p2p-proxy`, `p2p-udp-proxy`, `no-proxy`, `p2p-no-proxy`, `p2p-udp-no-proxy`, and `ed2k-server`
+- rejects (with `-32602`) setting any of the 15 network-redirection options (`NEEDS_SECRET_TO_CHANGE`) across both global (`changeGlobalOption`) and per-task RPC options: `doh-enable`, `doh-url`, `doh-bootstrap`, `doh-fallback`, `proxy`, `all-proxy`, `http-proxy`, `https-proxy`, `ftp-proxy`, `p2p-proxy`, `p2p-udp-proxy`, `no-proxy`, `p2p-no-proxy`, `p2p-udp-no-proxy`, and `ed2k-server`
 
 With a secret set, none of these restrictions apply.
 
-The system option `rpc-allow-origin-all` (**Preferences > Advanced > RPC > Allow any website to access local RPC**, off by default) lifts the first restriction while `rpc-secret` is empty, so any website open on the device can view, add, control and delete downloads and change download settings. The other two restrictions still apply, websites stay within the [local path limits](#local-paths) even when `rpc-allow-any-dir` is on, and their calls to `shutdown`, `forceShutdown`, `setBtPeerBlocklist`, `addRoutingRule`, `updateRoutingRule` and `removeRoutingRule` fail with code `1`. The option is read when the engine starts and cannot be changed over RPC; set it in the app or in `system.json`.
+The system option `rpc-allow-origin-all` (**Settings > Advanced > RPC > Allow any website to access local RPC**, off by default) lifts the first restriction while `rpc-secret` is empty, so any website open on the device can view, add, control and delete downloads and change download settings. The other two restrictions still apply, websites stay within the [local path limits](#local-paths) even when `rpc-allow-any-dir` is on, and their calls to `shutdown`, `forceShutdown`, `setBtPeerBlocklist`, `addRoutingRule`, `updateRoutingRule`, `removeRoutingRule` and the [Soulseek](#soulseek) methods fail with code `1`. Websites also cannot add, change or resume Soulseek downloads, and `getGlobalOption` hides the Soulseek settings from them. The option is read when the engine starts and cannot be changed over RPC; set it in the app or in `system.json`.
 
 ## Local paths
 
-An RPC client can only ask the engine to save into the download folders and cannot make it read a local file, whether or not `rpc-secret` is set. The system option `rpc-allow-any-dir` lifts both limits. It is off by default, is shown as **Preferences > Advanced > RPC > Let RPC clients use any local path**, and cannot be changed over RPC (`changeGlobalOption` refuses it); set it in the app or in `system.json`.
+An RPC client can only ask the engine to save into the download folders and cannot make it read a local file, whether or not `rpc-secret` is set. The system option `rpc-allow-any-dir` lifts both limits. It is off by default, is shown as **Settings > Advanced > RPC > Let RPC clients use any local path**, and cannot be changed over RPC (`changeGlobalOption` refuses it); set it in the app or in `system.json`.
 
 With it off, these requests fail with `-32602`:
 
-- A task `dir` outside the allowed folders: the download folder (the `dir` setting), the `file-category-dirs` folders and the folders of existing routing rules, plus their subfolders. A folder that does not exist yet is judged by its nearest existing parent. Relative paths, `..` steps and symlinks that lead out of an allowed folder are refused.
+- A task `dir` outside the allowed folders: the download folder (the `dir` setting), the Soulseek download folder, the `file-category-dirs` folders and the folders of existing routing rules, plus their subfolders. A folder that does not exist yet is judged by its nearest existing parent. Relative paths, `..` steps and symlinks that lead out of an allowed folder are refused.
 - A task `out` that is whitespace-only, is an absolute path, starts with a drive/root prefix or `~` home reference, contains path separators (`/`, `\`), NUL (`\0`), CR (`\r`), LF (`\n`), or `..` parent segments, is `.` / `..`, resolves outside the save folder, or (on Windows) contains `:`, ends with `.` or space, or names a reserved device (`CON`, `NUL`, `PRN`, etc.).
 - A task option that names a local file: `load-cookies`, `netrc-path`, `cookies` (the yt-dlp cookie file) or `sftp-private-key`, or `saved-login` (always refused over RPC). An empty value is accepted, and `sftp-private-key` still accepts the key text itself.
 - A `changeGlobalOption` call that sets `dir`, `file-category-dirs` or `task-routing-rules`, or one of the four file options above.
 - Network-endpoint options that point to non-public hosts: `doh-url` must be a public `https://` endpoint, `doh-bootstrap` entries must be public IP addresses, and `ed2k-server` entries must be public hosts (loopback, private, link-local, CGNAT/shared, multicast, and internal hostnames are refused).
-- A routing rule whose `dir` is outside the download folder and the `file-category-dirs` folders. `updateRoutingRule` skips the check when the rule keeps the `dir` it already has.
+- A routing rule whose `dir` is outside the download folder, the Soulseek download folder and the `file-category-dirs` folders. `updateRoutingRule` skips the check when the rule keeps the `dir` it already has.
 
-The checks cover `addUri`, `addMedia`, `addTorrent`, `addMetalink`, `addNzb`, `addEd2k`, `changeOption`, `updateTask` (`dir`, `out` and the `options` of the patch), `changeGlobalOption`, the routing rule methods and every call inside `system.multicall`. The CLI is an RPC client too: `risuko download --dir` against a running engine is held to the same rules, while the temporary engine that `download` starts for itself sets its global `dir` to `--dir` rather than turning on `rpc-allow-any-dir`.
+The checks cover `addUri`, `addMedia`, `addTorrent`, `addMetalink`, `addNzb`, `addEd2k`, `addSlsk`, `slskDownloadFiles`, `slskDownloadFolder`, `changeOption`, `updateTask` (`dir`, `out` and the `options` of the patch), `changeGlobalOption`, the routing rule methods and every call inside `system.multicall`. Downloads a client adds or edits while the switch is off also do not use your netrc file or saved cookies, and a torrent among them does not write into files that are already there.
+
+The CLI is an RPC client too: `risuko download --dir` against a running engine is held to the same rules, while the temporary engine that `download` starts for itself sets its global `dir` to `--dir` rather than turning on `rpc-allow-any-dir`.
 
 ## `system.multicall`
 

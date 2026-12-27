@@ -31,7 +31,7 @@ Call `onEvent` after `startEngine` but before adding downloads to avoid missing 
 
 ### risuko.onDownloadStart
 
-Fired when a download's worker starts. Torrents and magnets fire it when added and when unpaused. Other tasks fire it when the queue actually starts them, so a task that is queued, added with `pause`, or scheduled does not fire on add; it fires once it starts, including after `unpause` and after being preempted and restarted.
+Fired when a download's worker starts. Torrents and magnets fire it when added and when unpaused. A torrent that had finished and has its files checked again fires it only if data is missing and it downloads again. Other tasks fire it when the queue actually starts them, so a task that is queued, added with `pause`, or scheduled does not fire on add; it fires once it starts, including after `unpause` and after being preempted and restarted.
 
 ### risuko.onDownloadPause
 

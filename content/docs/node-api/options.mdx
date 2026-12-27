@@ -7,7 +7,7 @@ description: "Read and change Risuko options from Node.js: per-task options with
 
 ### getOption
 
-Get the options for a specific download task. Returns the keys stored on the task itself (at add time or via `changeOption`; for torrents and magnets the engine also records the resolved `dir` on the task, and a torrent, magnet or eD2K task given any of `seed-ratio`, `seed-time` or `keep-seeding` stores all three); global options are not merged in.
+Get the options for a specific download task. Returns the keys stored on the task itself (at add time or via `changeOption`; for torrents and magnets the engine also records the resolved `dir` and `bt-create-subfolder` on the task, and a torrent, magnet or eD2K task given any of `seed-ratio`, `seed-time` or `keep-seeding` stores all three); global options are not merged in.
 
 ```ts
 function getOption(gid: string): Promise<Record<string, unknown>>;
@@ -47,7 +47,7 @@ await changeOption(gid, { "seed-time": "0" });
 | `select-file` | Applied live to running torrents (and recalculates file selection on non-active Metalink tasks). 1-based file indices with aria2-style ranges (`"1-3,7"`); padding files are not counted, and an empty string selects every file. Deselected files that share pieces with selected ones are kept as part files. See [File selection](/docs/guides/torrent#file-selection) |
 | `max-download-limit`, `max-upload-limit` | The running task's limiters are retuned immediately: the download limit for any task, the upload limit for BitTorrent and eD2K. Values accept `K`, `M` and `G` suffixes, `0` = unlimited |
 
-Other options are stored on the task and used the next time a relevant action runs (for example, `dir`/`out` when the task is restarted). To change URIs, the save path, or trackers on an existing task, use [`updateTask`](/docs/node-api/tasks#updatetask) instead.
+Other options are stored on the task and used the next time it starts. `dir` and `out` don't move an existing task, and torrent tasks reject `dir`, `out`, and `bt-create-subfolder`. To change URIs, the save path, or trackers on an existing task, use [`updateTask`](/docs/node-api/tasks#updatetask) instead.
 
 ## Global Options
 
@@ -89,15 +89,15 @@ await changeGlobalOption({ "max-overall-download-limit": "10485760" });
 
 ### Global Option Reference
 
-Defaults for global keys come from `crates/risuko-engine/src/config/defaults.rs` (except `send-auth-to-all-mirrors` and `nzb-body-timeout`, whose defaults live in `http.rs` and are omitted from `getGlobalOption()` unless explicitly set) and are stored as JSON numbers/strings; `changeGlobalOption` accepts either form. Speed-limit values also accept `K` (×1024), `M` (×1048576) and `G` (×1073741824) suffixes, e.g. `"512K"` or `"10M"`.
+Defaults for global keys come from `crates/risuko-engine/src/config/defaults.rs` (except `send-auth-to-all-mirrors` and `nzb-body-timeout`, whose defaults live in `crates/risuko-engine/src/engine/http/` and are omitted from `getGlobalOption()` unless explicitly set) and are stored as JSON numbers/strings; `changeGlobalOption` accepts either form. Speed-limit values also accept `K` (×1024), `M` (×1048576) and `G` (×1073741824) suffixes, e.g. `"512K"` or `"10M"`.
 
 | Key | Default | Description |
 |-----|---------|-------------|
 | `dir` | OS Downloads dir | Default download directory |
 | `max-concurrent-downloads` | `5` | Maximum active download workers. BitTorrent tasks and eD2K tasks that are seeding don't take a slot. Queue reconciliation (once a second) can preempt lower-priority workers back to `waiting` |
-| `max-overall-download-limit` | `0` | One overall download budget (bytes/s, `0` = unlimited) shared by HTTP/FTP/SFTP/HLS, BitTorrent, ED2K, and Usenet; running downloads are retuned immediately |
-| `max-overall-upload-limit` | `0` | Overall upload cap (bytes/s, `0` = unlimited), enforced for BitTorrent and eD2K uploads and applied immediately |
-| `bt-upload-rate-limit` | `0` | BitTorrent upload cap (bytes/s, accepts `512K`-style values, applied immediately). The effective cap is the smaller non-zero of this and `max-overall-upload-limit`; eD2K uploads draw on the same limiter |
+| `max-overall-download-limit` | `0` | One overall download budget (bytes/s, `0` = unlimited) shared by HTTP/FTP/SFTP/HLS, BitTorrent, ED2K, Usenet, ADC, Gnutella, G2, and Soulseek; running downloads are retuned immediately |
+| `max-overall-upload-limit` | `0` | Overall upload cap (bytes/s, `0` = unlimited), enforced for BitTorrent, eD2K, and Soulseek uploads and applied immediately |
+| `bt-upload-rate-limit` | `0` | BitTorrent upload cap (bytes/s, accepts `512K`-style values, applied immediately). The effective cap is the smaller non-zero of this and `max-overall-upload-limit`; eD2K and Soulseek uploads draw on the same limiter |
 | `split` | `16` | Default number of HTTP connections for new downloads and M3U8 segment workers |
 | `enable-seeding` | `false` | Seed finished torrents and eD2K downloads. While off, only tasks with their own seeding options seed |
 | `seed-ratio` | `1` | Stop seeding once the upload/download ratio reaches this value (checked every second). `0` = no ratio goal while `seed-time` is set; with both at `0` the ratio is `1` |
@@ -105,11 +105,12 @@ Defaults for global keys come from `crates/risuko-engine/src/config/defaults.rs`
 | `keep-seeding` | `false` | With `enable-seeding` on, seed until stopped manually, ignoring the global `seed-ratio`/`seed-time` |
 | `user-agent` | Chrome UA string | Default user agent string |
 | `all-proxy` | `""` | Default HTTP-profile proxy URL |
-| `p2p-proxy` | `""` | Default P2P TCP proxy URL. Via the Node API, `changeGlobalOption` stores the value in memory without rebuilding the P2P route — write it to config before `startEngine` to apply it |
+| `p2p-proxy` | `""` | Default P2P TCP proxy URL. Via the Node API, `changeGlobalOption` doesn't rebuild the P2P route of the running engine — write it to config before `startEngine` to apply it everywhere. Soulseek, and eD2K, ADC, Gnutella and G2 downloads that start later, do use the new value |
 | `p2p-udp-proxy` | `""` | Optional P2P UDP proxy; empty reuses `p2p-proxy` (write to config before `startEngine` to apply) |
 | `send-auth-to-all-mirrors` | `false` | Send a task's `Authorization` header to every HTTPS mirror, not only those on the first URL's scheme, host and port. Can also be set per task (omitted from `getGlobalOption()` unless set) |
 | `bt-max-connections` | `400` | Global cap on BitTorrent peer connections, clamped to 20-5000 and applied immediately |
 | `ed2k-enable-upload` | `true` | Share eD2K data with other peers: verified parts of running downloads and finished files that seed (read at `startEngine` only) |
+| `slsk-enable` | `false` | Use Soulseek; also needs `slsk-username` and a password (see [addUri](/docs/node-api/tasks#adduri)). Changes to `slsk-*` keys apply at once |
 | `pbh-enable` | `false` | Start the PeerBanHelper Aria2Next RPC listener (read at `startEngine` only) |
 | `pbh-listen-port` | `16801` | PeerBanHelper RPC port (read at `startEngine` only) |
 | `doh-enable` | `false` | Resolve DNS over HTTPS using `doh-url` (when `doh-fallback` is `false` and `doh-url` is empty/invalid, DNS fails closed). Hot-reloaded when any `doh-*` key changes |
@@ -120,6 +121,6 @@ Defaults for global keys come from `crates/risuko-engine/src/config/defaults.rs`
 | `rpc-listen-port` | `16800` | RPC server port (read at `startEngine` only) |
 | `rpc-host` | `127.0.0.1` | Address the RPC server and the PeerBanHelper listener bind to (a `user.json` key, read at `startEngine` only) |
 | `rpc-allow-any-dir` | `false` | Lets clients of the embedded RPC server save outside the download folders and name local cookie, netrc and SSH key files. Checked on every RPC call, not for direct Node calls; RPC clients can't change it |
-| `rpc-allow-origin-all` | `false` | Accept requests from websites in a browser while `rpc-secret` is empty (read at `startEngine` only). Websites can't use local paths even with `rpc-allow-any-dir` on, and can't shut the engine down or change the peer blocklist or routing rules. RPC clients can't change it |
+| `rpc-allow-origin-all` | `false` | Accept requests from websites in a browser while `rpc-secret` is empty (read at `startEngine` only). Websites can't use local paths even with `rpc-allow-any-dir` on, and can't shut the engine down, change the peer blocklist or routing rules, or use Soulseek. RPC clients can't change it |
 
-`rpc-host`, `rpc-listen-port`, `rpc-secret`, `rpc-allow-origin-all`, `pbh-enable`, `pbh-listen-port`, `pbh-rpc-secret`, `listen-port`, `dht-listen-port`, `ed2k-enable-kad`, `ed2k-enable-upload`, `ed2k-kad-port`, `ed2k-port`, `bt-max-peers-per-torrent`, `bt-max-outstanding-per-peer`, `bt-ban-corrupt-peers`, `bt-ban-corrupt-strikes`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-enable-lsd`, `bt-encryption-policy`, `bt-force-encryption`, `bt-listen-v6`, `purge-record-on-start`, and the P2P proxy keys (`p2p-proxy`, `p2p-no-proxy`, `p2p-udp-proxy`, `p2p-udp-no-proxy`) are read once at `startEngine`. Because `changeGlobalOption` only updates in-memory state and is discarded on `stopEngine`, changing any of these keys through `changeGlobalOption` has no effect — write them to `system.json` or `user.json` before calling `startEngine`. (Only the desktop and Android apps via `risuko-core` rebuild the P2P route live when proxy settings are saved.)
+`rpc-host`, `rpc-listen-port`, `rpc-secret`, `rpc-allow-origin-all`, `pbh-enable`, `pbh-listen-port`, `pbh-rpc-secret`, `listen-port`, `dht-listen-port`, `ed2k-enable-kad`, `ed2k-enable-upload`, `ed2k-kad-port`, `ed2k-port`, `bt-max-peers-per-torrent`, `bt-max-outstanding-per-peer`, `bt-ban-corrupt-peers`, `bt-ban-corrupt-strikes`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-enable-lsd`, `bt-encryption-policy`, `bt-force-encryption`, `bt-listen-v6`, `purge-record-on-start`, and the P2P proxy keys (`p2p-proxy`, `p2p-no-proxy`, `p2p-udp-proxy`, `p2p-udp-no-proxy`) are read once at `startEngine`. Because `changeGlobalOption` only updates in-memory state and is discarded on `stopEngine`, changing any of these keys through `changeGlobalOption` has no effect (except that Soulseek, and eD2K, ADC, Gnutella and G2 downloads started afterwards, use a new P2P proxy) — write them to `system.json` or `user.json` before calling `startEngine`. (Only the desktop and Android apps via `risuko-core` rebuild the P2P route live when proxy settings are saved.)

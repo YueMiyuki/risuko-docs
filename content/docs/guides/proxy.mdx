@@ -3,8 +3,8 @@ title: Proxy Support
 description: Configure separate HTTP and P2P proxy profiles for downloads, trackers, and peer traffic.
 ---
 
-Risuko has two independent application proxies. Enable them in **Preferences ->
-Advanced -> Proxy**. Neither profile is a system-wide proxy; each is opt-in and
+Risuko has two independent application proxies. Enable them in **Settings > Network
+and proxy > Proxy**. Neither profile is a system-wide proxy; each is opt-in and
 only covers the traffic listed below.
 
 The nested setting is stored as `proxy`. Engine-compatible flattened keys are
@@ -21,20 +21,20 @@ object are still accepted and migrated field-by-field into the HTTP profile.
 ## HTTP / FTP / Usenet proxy
 
 Enable **HTTP / FTP / Usenet proxy**, enter a complete proxy URL, and select
-the scopes that may use it. The default scope selection is **Download**,
-**Update Trackers**, and **Update Application**. You can clear any scope
-independently.
+what it is **Used for**. The default scope selection is **Downloads**,
+**Tracker lists**, and **App updates**. You can clear any scope
+independently. The Android app sets only this profile: **Use a proxy**, the
+address and the bypass list.
 
 ### Supported traffic
 
 | Scope | Requests routed through the HTTP profile |
 | --- | --- |
-| **Download** | HTTP/HTTPS downloads, Metalink files, HLS/m3u8 segments, the initial media URL handed to yt-dlp, FTP/FTPS/SFTP, and Usenet/NNTP |
-| **Update Trackers** | Tracker-list source requests (the lists fetched in Preferences). BitTorrent tracker *announces* use the P2P profile, not this scope |
-| **Update Application** | Desktop update checks against `https://risuko.app/api/update/<target>/<arch>/<current_version>` |
+| **Downloads** | HTTP/HTTPS downloads, Metalink files, HLS/m3u8 segments, the initial media URL handed to yt-dlp, FTP/FTPS/SFTP, and Usenet/NNTP |
+| **Tracker lists** | Tracker-list source requests (the lists fetched in Settings). BitTorrent tracker *announces* use the P2P profile, not this scope |
+| **App updates** | Desktop update checks against `https://risuko.app/api/update/<target>/<arch>/<current_version>` |
 
-Implicit FTPS (port 990) cannot be proxied: such a download fails instead of
-connecting directly unless its host is in the bypass list.
+Implicit FTPS (port 990) goes through the proxy like other FTP connections.
 
 The native HTTP client evaluates bypass rules for every connection, including
 redirect targets. yt-dlp receives a proxy option for the submitted media URL
@@ -53,18 +53,19 @@ configuration.
 
 Enable **P2P proxy** separately. It covers BitTorrent peers, HTTP and UDP
 tracker announces, WebSeed requests, DHT, µTP, eD2K server/peer connections
-and Kad, plus Direct Connect hubs and users, Gnutella, and G2. LSD multicast and UPnP /
+and Kad, plus Direct Connect hubs and users, Gnutella, G2, and Soulseek. LSD multicast and UPnP /
 NAT-PMP port forwarding stay on the local network.
 
 | Field | Used for |
 | --- | --- |
-| **P2P proxy** / **TCP proxy bypass** | TCP peer connections, HTTP tracker announces, WebSeed requests, eD2K TCP, Direct Connect, Gnutella/G2 (configured in **Preferences -> Advanced -> Proxy**) |
-| **UDP proxy server** / **UDP proxy bypass** (`proxy.p2p.udp`) | DHT, UDP trackers, µTP, and eMule Kad. Leave blank to reuse the TCP P2P route (configured in **Preferences -> Advanced -> Proxy**) |
+| **TCP proxy server** / **TCP proxy bypass** | TCP peer connections, HTTP tracker announces, WebSeed requests, eD2K TCP, Direct Connect, Gnutella/G2, Soulseek (configured in **Settings > Network and proxy > Proxy**) |
+| **UDP proxy server** / **UDP proxy bypass** (`proxy.p2p.udp`) | DHT, UDP trackers, µTP, and eMule Kad. Leave blank to reuse the TCP P2P route (configured in **Settings > Network and proxy > Proxy**) |
 
 SOCKS5 or SOCKS5H is required for DHT, UDP trackers, µTP, and Kad. An HTTP
 proxy on the P2P profile is used only for TCP P2P connections; it cannot carry
-UDP. Saving a changed P2P profile in Preferences reloads the BitTorrent session
-and restarts affected P2P downloads.
+UDP. Before it applies a changed P2P proxy, the app asks **Restart P2P
+downloads?**, then reloads the BitTorrent session and restarts affected P2P
+downloads. A typed address or bypass list is applied after you click **Save**.
 
 Through a P2P proxy each tracker gets a single announce. Without one, Risuko
 announces separately over IPv4 and IPv6 (BEP 7) and merges the peer lists.
@@ -87,7 +88,7 @@ eD2K uploads keep listening on `ed2k-port` while a P2P proxy is set. Their
 server announcements and outbound peer connections go through the proxy, and
 the Kad UDP port is not advertised while a proxy is in use. Changing the P2P
 proxy restarts the eD2K listener, and an invalid P2P proxy URL leaves eD2K
-uploads off.
+uploads off. The Soulseek port is closed while a P2P proxy is set.
 
 ## Proxy URL
 
@@ -117,9 +118,9 @@ direct download.
 
 ## Bypass Rules
 
-Enter entries in the **Bypass** fields in Preferences or in config files,
-separated by commas or new lines. Matching
-is case-insensitive. Risuko trims entries, drops invalid values, and collapses
+Enter entries in the bypass fields in Settings (one per line) or in config files
+(separated by commas or new lines). Matching
+is case-insensitive. Risuko trims entries and collapses
 duplicates when saving. Each profile (HTTP, P2P TCP, P2P UDP) has its own
 bypass list.
 
@@ -139,9 +140,11 @@ closing bracket (`[fd00::]/8:8443`).
 
 Loopback is not bypassed implicitly: `localhost`, its subdomains, and
 IPv4/IPv6 loopback literals go through the proxy unless they are listed. Add
-`localhost,127.0.0.0/8,::1` to **Bypass** to reach local services directly.
+`localhost,127.0.0.0/8,::1` to the bypass list to reach local services directly.
 Invalid entries, such as `example.com:nope`, an out-of-range CIDR prefix, or a
-number-only entry like `10`, are ignored. CIDR entries match a destination
+number-only entry like `10`, are ignored in config files and on Android. In the
+desktop app, a list with such an entry is not saved, and the field says which
+entry is wrong. CIDR entries match a destination
 written as an IP literal; Risuko does not resolve a hostname before comparing it
 to a CIDR rule.
 
@@ -153,7 +156,8 @@ host.
 
 ## Per-Task Overrides
 
-The **Add Task** dialog has a task-level Proxy field. It overrides the global
+The **New task** dialog has a task-level **Proxy** field under **Advanced
+options**. It overrides the global
 HTTP download proxy (`all-proxy`) for that task. When the task sets no `p2p-*`
 keys, its `all-proxy` / `no-proxy` also become the task's P2P TCP and UDP
 route. The CLI and JSON-RPC clients can set the same option in task options:
@@ -177,7 +181,10 @@ BitTorrent, eD2K, and other P2P tasks can override the P2P route with
 `p2p-udp-no-proxy`). Setting any of those keys on a task replaces the global
 P2P proxy server for that task; a bypass key the task leaves unset is
 inherited from the global profile. Without a task-level UDP key, the task's
-TCP P2P route is reused for UDP.
+TCP P2P route is reused for UDP. A Soulseek download cannot have its own
+proxy, because Soulseek uses one shared connection.
+
+JSON-RPC replies leave the user name and password out of proxy addresses.
 
 Task-level HTTP values are validated by the native HTTP client. The global
 `no-proxy` list is used for global HTTP proxy decisions; yt-dlp's own
@@ -190,7 +197,7 @@ networking remains governed by yt-dlp after it starts.
    no selected scope is intentionally unused.
 3. For BitTorrent UDP, DHT, or Kad, confirm the P2P profile uses SOCKS5 or
    SOCKS5H rather than an HTTP proxy.
-4. Add the destination host or network to the matching **Bypass** field when
+4. Add the destination host or network to the matching bypass list when
    it must connect directly. Check the normalized value after saving.
 5. Run the **Health** network checks to separate a malformed URL from a
    connectivity failure.

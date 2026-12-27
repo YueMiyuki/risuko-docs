@@ -3,7 +3,7 @@ title: Introduction
 description: Risuko is a Rust-powered multi-protocol download engine with a desktop app, CLI, and Node.js API.
 ---
 
-Risuko (Ri-su-ko) is a high-performance download engine written in Rust. It supports HTTP/HTTPS, BitTorrent (v1 + v2, including BEP-19 WebSeeds), ED2K (with Kad source discovery and uploading), Usenet/NZB, M3U8/HLS, FTP/FTPS/SFTP, media sites (via yt-dlp), Direct Connect (ADC) hubs, and the legacy P2P networks Gnutella and G2.
+Risuko (Ri-su-ko) is a high-performance download engine written in Rust. It supports HTTP/HTTPS, BitTorrent (v1 + v2, including BEP-19 WebSeeds), ED2K (with Kad source discovery and uploading), Usenet/NZB, M3U8/HLS, FTP/FTPS/SFTP, media sites (via yt-dlp), Direct Connect (ADC) hubs, Soulseek, and the legacy P2P networks Gnutella and G2.
 
 The name means squirrel in Japanese, an energetic little creature that rapidly gathers and caches away every treasure it finds.
 
@@ -26,10 +26,11 @@ The engine also exposes an aria2-compatible JSON-RPC server (default port 16800)
 | BitTorrent | Magnet links, `.torrent` files, **v1 + v2 (BEP 52) hybrid**, TCP + µTP transports (IPv6 with `bt-listen-v6`), dual-stack DHT, PEX, LSD, MSE/PE encryption, UPnP / NAT-PMP / PCP port mapping, seeding control, creating v1, v2 and hybrid torrents |
 | ED2K | eDonkey2000 downloads via `ed2k://\|file\|…` links (files up to 256 GiB), with Kad source discovery; verified parts of running downloads are shared with other peers (`ed2k-enable-upload`, on by default), and finished files keep being shared under the same seeding goals as BitTorrent |
 | Usenet / NZB | NNTP article download from NZB manifests, with PAR2 repair and archive safety limits |
-| M3U8/HLS | HTTP Live Streaming segment downloads (with AES-128-CBC decrypt) |
+| M3U8/HLS | HTTP Live Streaming segment downloads (with AES-128-CBC decrypt); a separate sound track is joined with the picture, which needs `ffmpeg` in `PATH` |
 | FTP/FTPS/SFTP | FTP with implicit/explicit TLS; SFTP host keys pinned via TOFU |
 | Media (yt-dlp) | External `yt-dlp` (from `PATH`) for YouTube and other media hosts, with progress integration |
 | ADC / Direct Connect | `adc://`, `adcs://` — finds the file on the hub by its hash and downloads it from several users at once, checked block by block. NMDC hubs are not supported |
+| Soulseek | `slsk://` downloads from other users; the desktop app also searches the network and browses a user's files, and you can share your own folders. Needs a Soulseek account; off by default |
 | Gnutella | `gnutella://` / `gnet://` — download by SHA-1 from several sources at once; no network search |
 | Gnutella2 (G2) | `g2://` — the same multi-source download from G2 hosts |
 

@@ -12,21 +12,21 @@ dedicated folders without configuring every task by hand.
 
 When a new task is created, the engine picks a filename hint:
 
-- **HTTP, FTP/SFTP, M3U8, media, torrent, and magnet** tasks use the task's
-  `out` option if set. Otherwise HTTP/FTP use the last URI path segment, M3U8
-  uses the playlist basename with a `.ts` extension, torrent and magnet tasks
-  use the placeholders `download.torrent` / `download.magnet`, and media tasks
-  use an empty hint, so these last three don't route by content filename.
+- **HTTP, FTP/SFTP, M3U8, media, torrent, magnet, ADC, Gnutella, G2, and
+  Soulseek** tasks use the task's `out` option if set. Otherwise HTTP/FTP use
+  the last URI path segment, M3U8 uses the playlist basename with a `.ts`
+  extension, a single-file `.torrent` uses its file's name, other torrents and
+  magnets use the placeholders `download.torrent` / `download.magnet`, media
+  tasks use an empty hint, and ADC, Gnutella, G2, and Soulseek use the name
+  parsed from the URI. So without `out`, multi-file torrents, magnets, and media
+  don't route by content filename.
 - **Other protocols ignore `out`.** ED2K uses the filename embedded in the
-  link, Metalink the first file's name, NZB the NZB title (then the first
-  file's name, then `usenet`), and ADC, Gnutella, and G2 the name parsed from
-  the URI.
+  link, Metalink the first file's name, and NZB the NZB title (then the first
+  file's name, then `usenet`).
+- **Soulseek's own folder wins.** When the Soulseek **Download folder** is set, a
+  Soulseek download added without its own `dir` goes there, and no rule moves it.
 
-A trailing `.part` on the hint is ignored, so desktop tasks (whose `out` carries
-a `.part` suffix while downloading) match on their final name. That includes a
-single-file `.torrent`, whose `out` is the name of its file. Desktop magnet links
-without a rename leave `out` unset and receive the `download.magnet` placeholder,
-so they don't route by content filename. The engine then walks the configured
+A trailing `.part` on the hint is ignored. The engine then walks the configured
 rules:
 
 1. **Custom routing rules** — the first **enabled** rule whose
@@ -36,12 +36,15 @@ rules:
 2. **Legacy category fallback** — if no rule matches, the engine resolves
    the filename to a built-in category (`music`, `video`, `image`,
    `document`, `compressed`, `program`) and looks it up in
-   [`file-category-dirs`](/docs/configuration#storage).
+   [`file-category-dirs`](/docs/configuration#storage) (**Folders by file type**
+   in the app).
 3. **Default** — falls back to the global `dir` setting.
 
 A task that sets its own `dir` to something other than the global `dir` keeps
 that directory. Rules and the category fallback then only supply the tag, so a
-folder picked in the Add Task dialog is never replaced. Torrents you create and
+folder picked in the New task dialog is never replaced. The temporary engine
+that `risuko download -d` starts uses no rules or category folders, so its task
+gets no tag either. Torrents you create and
 seed from the original files are not routed at all: they keep their folder and
 get no tag.
 
@@ -67,7 +70,7 @@ Stored in the user config under [`task-routing-rules`](/docs/configuration#task-
 |-------|-------------|
 | `id` | Stable identifier. Leave it out when you add a rule and the engine assigns one |
 | `label` | Human-readable tag attached to matching tasks. Without a label they get no tag |
-| `pattern` | Case-insensitive glob (`glob` crate syntax). Matched against the **filename only**, not the URL or directory |
+| `pattern` | Case-insensitive glob (see [Glob Cheatsheet](#glob-cheatsheet)). Matched against the **filename only**, not the URL or directory |
 | `dir` | Absolute directory; a rule whose trimmed `dir` is empty is skipped |
 | `enabled` | Set to `false` to keep the rule but skip it during evaluation (defaults to `true` when omitted) |
 
@@ -79,8 +82,9 @@ Stored in the user config under [`task-routing-rules`](/docs/configuration#task-
 ### Config File & CLI
 
 `task-routing-rules` is stored in `user.json`. In the desktop app, edit the rules
-under **Preferences > Basic > Task Routing Rules**; saved changes apply to the
-next download. You can also edit `user.json` directly or use
+under **Settings > Downloads > Folders**, **Folders by file name**: **Add rule**,
+then fill in the pattern, tag, and folder. The arrows change the order, and each
+rule has its own switch. Changes apply to the next download. You can also edit `user.json` directly or use
 `risuko config set task-routing-rules '[...]'` and restart the engine.
 
 ### RPC
@@ -100,7 +104,8 @@ Each method is also reachable under the `aria2.` prefix. The engine generates an
 unless you cleared it (see [RPC authentication](/docs/architecture/rpc#authentication)).
 
 `addRoutingRule` and `updateRoutingRule` refuse a rule whose `dir` is outside the
-download folders (the global `dir` and the `file-category-dirs` folders),
+download folders (the global `dir`, the Soulseek download folder, and the
+`file-category-dirs` folders),
 unless the system option `rpc-allow-any-dir` ("Let RPC clients use any local
 path", off by default and not settable over RPC) is on. An update that leaves the
 stored `dir` unchanged is not checked. Setting `task-routing-rules` itself
@@ -125,8 +130,9 @@ curl -X POST http://localhost:16800/jsonrpc \
 
 ## Glob Cheatsheet
 
-Patterns use the [`glob`](https://docs.rs/glob/) crate's syntax, matched
-case-insensitively against the whole basename:
+Patterns use `*` (any run of characters), `?` (any one character), and classes
+such as `[0-9]` or `[!0-9]`, matched case-insensitively against the whole
+basename:
 
 | Pattern | Matches |
 |---------|---------|
@@ -134,7 +140,7 @@ case-insensitively against the whole basename:
 | `*1080p*` | Filenames containing `1080p` (any case) |
 | `*.s[0-9][0-9]e[0-9][0-9].*` | Episode-numbered releases like `show.S01E03.mkv` |
 
-Brace alternation (`*.{mp4,mkv}`) is **not** supported by the `glob` crate —
+Brace alternation (`*.{mp4,mkv}`) is **not** supported —
 create one rule per extension instead. Empty or whitespace-only patterns
-never match, and invalid patterns are skipped silently rather than aborting
-routing.
+never match, and invalid patterns (an unclosed `[` or a backwards range) are
+skipped silently rather than aborting routing.

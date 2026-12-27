@@ -1,22 +1,22 @@
 ---
 title: Protocol Handlers
-description: "How each Risuko protocol handler works: HTTP range and multi-mirror downloads, BitTorrent v1/v2 and torrent creation, Usenet, ED2K download and sharing, HLS, FTP/SFTP, yt-dlp media and the legacy P2P networks."
+description: "How each Risuko protocol handler works: HTTP range and multi-mirror downloads, BitTorrent v1/v2 and torrent creation, Usenet, ED2K download and sharing, HLS, FTP/SFTP, yt-dlp media, Soulseek and the legacy P2P networks."
 ---
 
-Risuko's engine includes specialized handlers for each supported protocol. Most handlers are modules within `risuko-engine`; the BitTorrent and ED2K protocol code lives in the `risuko-bt` and `risuko-ed2k` crates, with the glue in `engine/torrent.rs` and `engine/manager.rs`.
+Risuko's engine includes specialized handlers for each supported protocol. Most handlers are modules within `risuko-engine`; the BitTorrent, ED2K and Soulseek protocol code lives in the `risuko-bt`, `risuko-ed2k` and `risuko-slsk` crates, with the glue in `engine/torrent/`, `engine/slsk/` and `engine/manager/`.
 
 ## HTTP/HTTPS
 
-**Module**: `engine/http.rs`
+**Module**: `engine/http/`
 
 The HTTP handler supports multi-threaded range-based downloads:
 
 - Sends a `GET` request with `Range: bytes=0-0` to probe file size and range support
-- Divides the file into **pieces** (1 MiB for small files, scaling up to 16 MiB with the file size) when the server supports ranges and the file is at least twice `min-split-size`; a new download spawns `min(size ÷ min-split-size, split)` **worker tasks** (`split` is configurable, like aria2's `-s`/`-x`; a resumed download uses `split`) that pull pieces from a shared lock-free queue
+- Divides the file into **pieces** (1 MiB for small files, scaling up to 16 MiB with the file size) when the server supports ranges and the file is at least twice `min-split-size`; a new download spawns `min(size ÷ min-split-size, split)` **worker tasks** (`split` is configurable, like aria2's `-s`/`-x`; a resumed download uses `split`) that pull pieces from a shared queue
 - Work-stealing is inherent: any idle worker claims the next free piece, so a slow connection never holds back the rest of the download
-- Resume granularity is per-piece (at most one piece lost on `SIGKILL`): each piece tracks an `AtomicU32` byte counter that the writer increments per flushed `Bytes`, and a sidecar JSON snapshot is persisted every 10 s
+- Resume keeps partial pieces: each piece tracks an `AtomicU32` byte counter that grows as data reaches the file, and a sidecar JSON snapshot is persisted every 10 s, so a `SIGKILL` loses only what arrived since the last one. Without a strong `ETag` or a `Last-Modified` header the sidecar records no progress, and the download starts over
 - Downloads use HTTP `Range` headers; multi-connection downloads use one HTTP/1.1 connection per segment, so workers never collapse onto a single HTTP/2 connection
-- Each piece streams `bytes::Bytes` directly into a dedicated writer task that issues positioned writes (`pwrite` on Unix, `seek_write` on Windows) against a shared file handle, so workers never contend on a seek lock
+- Each connection buffers what it receives (up to 1 MiB, less with more connections) and writes it on a blocking thread with positioned writes (`pwrite` on Unix, `seek_write` on Windows) against a shared file handle, so workers never contend on a seek lock
 - Calls `sync_data` on each 10 s checkpoint before writing the sidecar, and `sync_all` (`fsync`) on completion before renaming the `.part` file into place
 - Validates the `Content-Range` header on every 206 response and aborts on mismatch. Multi-piece requests carry `If-Match` with the strong `ETag` seen at the probe, or `If-Unmodified-Since` with `Last-Modified` when the server sends none; an `ETag` mismatch or a `412` discards the partial and the download retries from scratch
 - Falls back to a single-connection download when the file is below twice `min-split-size`, the server doesn't support ranges, or the probe response is content-encoded or chunked
@@ -25,11 +25,11 @@ The HTTP handler supports multi-threaded range-based downloads:
 - Single-connection resume sends `Range` with `If-Range` (the strong `ETag`, else `Last-Modified`) recorded in a `.resume` sidecar next to the `.part` file. A `200` instead of `206` restarts the file from zero, and a `206` that starts at the wrong offset, or whose `ETag` or `Last-Modified` differs from the recorded one, deletes the stale partial and retries. A `.part` that already has the full length (`416` for the saved size) is finalised without downloading it again
 - Stalled header or body reads hit the idle timeout (`timeout`, default 60 s)
 - Metalink files download several files at once, bounded by `max-concurrent-downloads`
-- Two tasks never write the same `.part` file: the second waits up to five seconds, then is saved as `name.1.ext`, `name.2.ext`, … when `auto-file-renaming` is on (the default) or fails when it is off. On macOS and Windows names are compared without regard to case. FTP and SFTP use the same rule
+- Two tasks never write the same `.part` file: the second is saved as `name.1.ext`, `name.2.ext`, … when `auto-file-renaming` is on (the default). When it is off, the second waits up to five seconds, then fails. On macOS, Windows and Android names are compared without regard to case. FTP and SFTP use the same rule
 - Supports proxy connections via the `all-proxy` option (`http://`, `socks5://`, `socks5h://`; `https://` proxies are not supported). This is the HTTP profile, distinct from the P2P profile
 - HTTPS validates certificates against the bundled Mozilla root certificates plus the certificates in the operating system's trust store. FTPS and NNTP over TLS use the same roots
 - Optional DNS over HTTPS: when `doh-enable` + `doh-url` are set, hostnames resolve via RFC 8484 wire-format queries to the endpoint instead of the system resolver. Applied process-wide to every `risuko-http` client through a pluggable resolver hook, with an in-memory TTL cache and optional fallback to system DNS (`doh-fallback`)
-- Stalled-transfer watchdog: aborts a worker when the EMA stays below `lowest-speed-limit` for `lowest-speed-limit-timeout` (auto-retry restarts it when enabled)
+- Stalled-transfer watchdog: aborts the transfer when the EMA of the download's speed stays below `lowest-speed-limit` for `lowest-speed-limit-timeout` (auto-retry restarts it when enabled)
 - Tasks with several URIs download from all of them at once; see [Multiple mirrors](#multiple-mirrors)
 - Optional `.netrc` lookup for HTTP Basic auth when the URL has no embedded credentials (disabled with `no-netrc`)
 - Cookies can be primed from a Netscape/Mozilla `cookies.txt` via `load-cookies`
@@ -55,7 +55,7 @@ A task with several `http(s)` URIs for one file downloads its pieces from all of
 | `min-split-size` | `1M` | Files smaller than twice this size are not split; also sets the worker count of a new download |
 | `connect-timeout` | `60` | Connect timeout in seconds |
 | `lowest-speed-limit` | `0` | Stalled-transfer floor in bytes/s (`0` disables the watchdog) |
-| `lowest-speed-limit-timeout` | `30` | Seconds below the floor before the worker is aborted |
+| `lowest-speed-limit-timeout` | `30` | Seconds below the floor before the transfer is aborted |
 | `uri-selector` | `feedback` | Mirror selection strategy: `feedback`, `inorder`, or `adaptive` (see [Multiple mirrors](#multiple-mirrors)) |
 | `max-connection-per-server` | `split` | Connections to one host and port, across all mirrors |
 | `send-auth-to-all-mirrors` | `false` | Send the task's `Authorization` header to every HTTPS mirror, not only to mirrors on the first link's scheme, host and port |
@@ -68,7 +68,7 @@ A task with several `http(s)` URIs for one file downloads its pieces from all of
 | `doh-bootstrap` | — | IPs for reaching the endpoint without system DNS |
 | `doh-fallback` | `true` | Fall back to system DNS when a DoH query fails (timeout, network error, SERVFAIL); NXDOMAIN/NODATA answers are final |
 | `load-cookies` | — | Path to a Netscape/Mozilla `cookies.txt` |
-| `netrc-path` | `~/.netrc` | Override the `.netrc` file location |
+| `netrc-path` | `~/.netrc` (`_netrc` or `.netrc` in the user profile on Windows) | Override the `.netrc` file location |
 | `no-netrc` | `false` | Skip `.netrc` lookup |
 | `referer` | — | HTTP referer |
 | `max-download-limit` | `0` | Per-task speed limit (bytes/s, `0` = unlimited) |
@@ -76,7 +76,7 @@ A task with several `http(s)` URIs for one file downloads its pieces from all of
 
 ## BitTorrent
 
-**Module**: `engine/torrent.rs`
+**Module**: `engine/torrent/`
 
 Built on [`risuko-bt`](https://github.com/YueMiyuki/Risuko/tree/main/crates/risuko-bt):
 
@@ -161,7 +161,7 @@ ED2K tasks follow the same rules. A torrent that Risuko created and started seed
 
 ### Creating torrents
 
-`risuko-bt` can also build `.torrent` files (`create.rs`). The desktop **Create Torrent** dialog and the `risuko create-torrent` command use it; creating torrents is not available over JSON-RPC.
+`risuko-bt` can also build `.torrent` files (`create/`). The desktop **Create torrent** dialog and the `risuko create-torrent` command use it; creating torrents is not available over JSON-RPC.
 
 - The format is v1, v2 or hybrid, and hybrid is the default. A hybrid torrent gets BEP-47 padding files after every file but the last so each file starts on a piece boundary, and its magnet link carries both info-hashes
 - The piece length is a power of two from 16 KiB to 64 MiB. When it is not given it is chosen from the total size to land near 1,500 pieces, between 16 KiB and 16 MiB
@@ -172,15 +172,15 @@ ED2K tasks follow the same rules. A torrent that Risuko created and started seed
 
 ## Usenet / NZB
 
-**Modules**: `engine/usenet.rs`, `engine/usenet_worker.rs`, and
-`engine/usenet_transport.rs`
+**Module**: `engine/usenet/`
 
 The Usenet handler creates one `usenet` task for each parsed NZB manifest. It
 validates the XML file list and segment numbers, fetches articles through the
 configured NNTP provider pool, decodes yEnc, assembles multipart output, and
 uses in-process PAR2 verification and repair when possible. A post with several independent recovery sets is verified and repaired set by set, and when verification cannot run because of the file names and nothing needs repair, the task completes with a warning instead of failing. The free space on the disk is checked before a file is extended to the size an article declares. The task stores a
-non-secret manifest and durable resume receipts; provider passwords remain in
-the platform keychain.
+non-secret manifest and durable resume receipts; provider passwords stay on the
+device, in the platform keychain, or in an owner-only
+`usenet-credentials.json` when the keychain is not used.
 
 Provider profiles carry one NNTP endpoint. The pool tries lower numeric
 priorities first, rotates equal-priority profiles, retains a healthy warm
@@ -188,11 +188,9 @@ connection, opens multiple parallel connections per provider up to its cap, and 
 Implicit TLS and STARTTLS use normal hostname and certificate validation against the same roots as HTTPS. Plain
 NNTP requires an explicit per-profile opt-in.
 
-Archive safety limits apply across yEnc assembly and PAR2 processing. The
-extraction primitives reject unsafe paths, links, special files, traversal,
-archive-bomb limits, and finite resource limits. The worker does not currently
-invoke archive extraction, so archive volumes remain until a verified extraction
-stage is available.
+Archive safety limits apply across yEnc assembly and PAR2 processing, and PAR2
+file names that would leave the download folder are not used. Risuko does not
+unpack archives, so archive volumes stay as downloaded.
 
 See the [Usenet and NZB Downloads guide](/docs/guides/usenet) for provider
 setup, PAR2 recovery, cleanup, and platform limits.
@@ -201,7 +199,7 @@ The `nzb-body-timeout` option limits the idle time between chunks when an NZB
 manifest is fetched from an HTTP(S) URL; it defaults to `30` seconds and does
 not affect local `.nzb` files or article downloads from NNTP providers.
 NNTP article fetches follow the HTTP proxy profile (`all-proxy` / `no-proxy`)
-when the Download scope is enabled.
+when **Downloads** is selected under **Used for**.
 
 ## ED2K
 
@@ -227,8 +225,21 @@ With `ed2k-enable-upload` on (the default, applied when the engine starts), Risu
 | `ed2k-server` | `176.123.5.89:4725, 45.82.80.155:5687, 85.239.33.123:4232, 91.208.162.87:4232, 145.239.2.134:4661` | Comma-separated `ip:port` server list. Ships seeded with the five servers shown; falls back to a built-in list only if set empty |
 | `ed2k-port` | `4662` | Local TCP port; also the upload listener (engine restart) |
 | `ed2k-enable-upload` | `true` | Share finished files and the verified parts of running downloads over ED2K (engine restart) |
-| `ed2k-enable-kad` | `true` | Enable client-only eMule Kad source discovery and source publishing over UDP (engine restart) |
+| `ed2k-enable-kad` | `true` | Enable eMule Kad source discovery and source publishing over UDP (engine restart) |
 | `ed2k-kad-port` | `4672` | Local Kad UDP port; must be in `1..=65535` (engine restart) |
+
+## Soulseek
+
+**Crate**: [`risuko-slsk`](https://github.com/YueMiyuki/Risuko/tree/main/crates/risuko-slsk)
+
+Searches the Soulseek network, browses and downloads the files users share, and shares your own folders. It is off by default and needs a Soulseek account: turn on **Use Soulseek** under **Settings > P2P > Soulseek** (see the [`slsk-*` keys](/docs/configuration#soulseek)).
+
+- A link names a user and a file: `slsk://<user>/<folder>/<file>?size=<bytes>`, percent-encoded. The size is optional
+- The desktop app's **Soulseek** page has the tabs **Search**, **Library** (the files one user shares) and **Transfers**. The same actions are [RPC methods](/docs/architecture/rpc#soulseek)
+- One signed-in session serves search, browsing, downloads and uploads. It goes through the P2P proxy, so a download cannot have its own, and while a proxy is set Risuko does not listen for incoming connections. The listening port (`slsk-listen-port`, default `2234`) is not forwarded on the router
+- The apps keep the password in the system keychain, or in `slsk-credentials.json` in the config directory when there is no keychain. The standalone CLI and the Node.js API read that file
+- A download is written to `<name>.<id>.part` and resumes from it, and an existing file is not overwritten while `auto-file-renaming` is on. A download queued by the other user shows its place in the queue, and an offline or unreachable user is tried again. A folder download takes up to 5,000 files
+- Sharing offers only the folders you choose. They are read at sign-in; **Scan shared folders again** (at the bottom of the **Soulseek** page, on Android in the settings) finds files added later. Hidden files, links and unfinished files are skipped, and folders with Risuko's settings or logins cannot be shared. With sharing on, Risuko signs in at start so that others can reach the files, and uploads count against the same upload limit as BitTorrent and ED2K
 
 ## M3U8/HLS
 
@@ -236,9 +247,9 @@ With `ed2k-enable-upload` on (the default, applied when the engine starts), Risu
 
 Downloads HTTP Live Streaming content:
 
-- Parses master and media M3U8 playlists (the highest-bandwidth variant is selected from a master playlist, or the one named by the per-task `m3u8-variant-url` option; a variant whose audio is a separate rendition is downloaded without audio)
-- Downloads segments concurrently (bounded by `split`, default `16`, and by `max-connection-per-server`) with per-segment retry and a resume-progress sidecar; the segment temp dir (`.m3u8_<name>_<gid>_<hash>`) is stable per task and playlist, so resume works across restarts, and it is removed when the task is removed. New URL tokens don't break the resume as long as the segment paths are distinct. Segments that finished are kept after an error or a pause, so a retry only fetches the rest, and the folder name is shortened to fit the 255-byte file name limit. In-progress downloads from older versions are migrated automatically
-- `.netrc` credentials are sent to the task's host only, never to other hosts. Imported browser cookies are likewise sent only to the host they belong to and its subdomains. Playlists are capped at 4 MiB and keys at 1 KiB
+- Parses master and media M3U8 playlists (the highest-bandwidth variant is selected from a master playlist, or the one named by the per-task `m3u8-variant-url` option; a variant whose audio is a separate track is downloaded with its sound, joined by `ffmpeg`, and fails with error `540` when `ffmpeg` is not on `PATH`)
+- Downloads segments concurrently (bounded by `split`, default `16`, and by `max-connection-per-server`) with per-segment retry. A segment file gets its name only once it is whole, and the segment temp dir (`.m3u8_<name>_<gid>_<hash>`) is stable per task and playlist, so resume works across restarts; it is removed when the task is removed. New URL tokens don't break the resume as long as the segment paths are distinct. Segments that finished are kept after an error or a pause, so a retry only fetches the rest, and the folder name is shortened to fit the 255-byte file name limit. In-progress downloads from older versions are migrated automatically
+- `.netrc` credentials are sent only to the host they are listed for (a `default` entry applies to any HTTPS host). Imported browser cookies are sent only to the host they belong to and its subdomains. Playlists are capped at 4 MiB and keys at 1 KiB
 - Honours the task's headers, referer, user agent, and cookies on playlist, key, and segment requests, and applies timeouts. fMP4/CMAF playlists (`EXT-X-MAP`) are not supported and are rejected
 - Decrypts AES-128-CBC segments (`EXT-X-KEY` with the default key format; a short hex `IV` is left-padded). Playlists that use SAMPLE-AES or another method, a different key format, an AES-128 key without a URI, or an invalid `IV` are rejected. A segment that can never succeed, such as an encrypted one over 512 MiB or a byte range the server ignores, fails at once instead of being retried
 - Concatenates segments into a single `.ts`, optionally remuxing to MP4 via `ffmpeg` when `m3u8-output-format` is `mp4`
@@ -257,15 +268,15 @@ File Transfer Protocol handler:
 - The remote size and modification time are saved in a `.resume` sidecar; if either changed, the partial is discarded and the transfer restarts from zero. If the server refuses a resumed FTP `RETR` with a permanent (5xx) reply the transfer restarts from byte 0, while a temporary (4xx) failure keeps the partial
 - A failed connection or broken transfer is tried up to `max-tries` times (default `5`, `0` = no limit), after `retry-wait` seconds, or after 2, 4, 8, 16 and then 30 seconds when it is not set. The count starts over when an attempt gets further than all before it
 - FTPS certificate verification on by default (`check-certificate`); SFTP auth tries the PEM private key (`sftp-private-key`) first and falls back to the password, the same as SFTP uploads; tasks that would write the same `.part` path are kept apart as for HTTP
-- Optional HTTP-profile proxy via `all-proxy` / `no-proxy` (direct TCP proxy tunnel for SFTP and FTP control/data connections; implicit-TLS FTPS on port 990 refuses proxying unless bypassed)
+- Optional HTTP-profile proxy via `all-proxy` / `no-proxy` (direct TCP proxy tunnel for SFTP and FTP control/data connections, implicit-TLS FTPS included)
 
 ## Media (yt-dlp)
 
-**Module**: `engine/media.rs`
+**Module**: `engine/media/`
 
-Delegates extraction and download to an external `yt-dlp` process resolved from `PATH` (not bundled; `check_yt_dlp_available` runs `yt-dlp --version` first). Routing uses `engine::media::is_media_uri`, an allowlist of ~26 host suffixes (YouTube, Vimeo, Twitch, Bilibili, SoundCloud, TikTok, and others); the `force-ytdlp` option forces any URL through yt-dlp. The handler:
+Delegates extraction and download to an external `yt-dlp` process resolved from `PATH` (not bundled; `yt-dlp --version` is run first). Media downloads are not available on Android. Routing uses `engine::media::is_media_uri`, an allowlist of ~26 host suffixes (YouTube, Vimeo, Twitch, Bilibili, SoundCloud, TikTok, and others); the `force-ytdlp` option forces any URL through yt-dlp. The handler:
 
-- Probes the URL with `yt-dlp --dump-json --no-playlist --flat-playlist` to fetch a JSON info object (title, duration, formats), exposed via `RisukoCore::get_media_info` in the desktop and Android apps
+- Probes the URL with `yt-dlp --dump-json --no-playlist --flat-playlist` to fetch a JSON info object (title, duration, formats), exposed via `RisukoCore::media_info`, which the desktop app uses
 - Spawns `yt-dlp` with `--newline --progress-template` and parses progress lines into the same atomic counters used by HTTP/BT, so the regular speed/progress UI works
 - Picks the format selector from the `media-format` option (falling back to `youtube-format`, then `yt-format`); merges via `ffmpeg` when it is on `PATH`
 - Watches yt-dlp's `before_dl` / `after_move` lines to learn the resolved output filename
@@ -274,7 +285,7 @@ Delegates extraction and download to an external `yt-dlp` process resolved from 
 - For YouTube URLs adds `--extractor-args youtube:player_client=web,default`
 - A fragment that yt-dlp skips does not fail the task: it completes with `missingParts` set, and the desktop app and the CLI warn that some parts are missing (detected with yt-dlp 2023.06.21 or newer)
 
-Routed automatically by `RisukoCore::add_uri` and single-URI `risuko.addUri` whenever `is_media_uri` matches; `TaskManager::add_media_task` and the `risuko.addMedia` RPC method (with `force-ytdlp` for non-allowlisted hosts) invoke the media handler directly.
+Routed automatically by `RisukoCore::add_links` and single-URI `risuko.addUri` whenever `is_media_uri` matches; `TaskManager::add_media_task` and the `risuko.addMedia` RPC method (with `force-ytdlp` for non-allowlisted hosts) invoke the media handler directly.
 
 ## ADC / Direct Connect
 
@@ -366,31 +377,31 @@ Direct Connect, Gnutella and G2 downloads depend on other people's computers bei
 **Module**: `engine/upload/`
 
 Push completed downloads to a remote destination. A single `UploadSinkManager`
-owns sinks, routing rules, and a bounded job queue. Each protocol implements an
-`UploadSink` trait (`upload` + `test`) and is dispatched from
-`manager::build_sink_runtime`.
+owns sinks, routing rules, and a job queue. Each protocol has its own sink type
+with `upload` and `test`, picked by the `Sink` enum in `sink.rs`.
 
 | File | Role |
 |------|------|
-| `sink.rs` | `UploadSink` trait, `SinkConfig` discriminated union, `UploadFile` / `UploadControl` / `UploadProgress` |
-| `manager.rs` | `UploadSinkManager`: CRUD, persistence, semaphore-bounded job queue, event emission |
+| `sink.rs` | `Sink` enum, `UploadError`, and the `Source` file being sent |
+| `config.rs` | `SinkConfig` discriminated union |
+| `manager.rs` | `UploadSinkManager`: CRUD and persistence |
+| `queue.rs` | Job queue with a limited number of workers, retries |
 | `rules.rs` | `UploadRule` matcher (categories, extensions, size bounds, task kinds) |
 | `webdav.rs` | WebDAV: single `PUT`, `MKCOL` for missing parents, optional Basic auth, optional self-signed-cert mode |
 | `s3.rs` | S3-compatible: SigV4 with `UNSIGNED-PAYLOAD`. Single `PUT` up to 128 MiB, then a 3-step multipart pipeline (`POST ?uploads=` → `PUT ?partNumber&uploadId` → `POST ?uploadId`) with four parts in flight, a 64 MiB default part size (doubled until the file fits in 10,000 parts) and best-effort `DELETE ?uploadId` to abort orphaned uploads. Virtual-host or path-style URLs |
 | `sftp.rs` | SFTP via `russh` and the in-tree SFTP wire client (`engine/ftp/sftp_wire.rs`), password or PEM private-key auth. Server host keys are pinned on first use (TOFU) via the shared `ssh_known_hosts` store and refused on mismatch |
 | `ftp.rs` | FTP, implicit-TLS FTPS (port 990), and explicit-TLS FTPS (`AUTH TLS`) via the in-tree FTP client (`engine/ftp/client.rs`), optional self-signed-cert mode (`insecure`) |
 
-Sink selection is per-task override → first matching rule → default sink id.
-The manager runs uploads on a `tokio::Semaphore` (default permits = `2`,
-clamped to `1..=16`) and emits `engine:upload-{queued,start,complete,error,cancelled}`
-events. Persisted state lives under the `upload-sinks` key via `StorageBackend`; a saved list that cannot be read is kept as a copy instead of being overwritten. A failed upload is attempted up to three times, and the error decides whether to retry: HTTP 408, 429 and 5xx replies, FTP 4xx replies and dropped connections retry, while credential, permission and TLS failures, FTP 5xx replies and a missing local file do not. A transfer that makes no progress for three minutes is aborted.
+Sink selection is first matching rule → default sink id.
+The queue runs up to `2` uploads at once by default (the limit is clamped to
+`1..=16`). Persisted state lives under the `upload-sinks` key via `StorageBackend`; a saved list that cannot be read is kept as a copy instead of being overwritten. A failed upload is attempted up to three times, and the error decides whether to retry: HTTP 408, 429 and 5xx replies, FTP 4xx replies and dropped connections retry, while credential, permission and TLS failures, FTP 5xx replies and a missing local file do not. A transfer that makes no progress for three minutes is aborted.
 
 See the [Cloud Upload Sinks guide](/docs/guides/cloud-uploads) for user-facing
 configuration.
 
 ## Protocol Routing
 
-`RisukoCore::add_uri`, the **Add Task** dialog, and single-URI `risuko.addUri` calls sniff the URI scheme to dispatch transparently. The JSON-RPC layer also keeps protocol-specific methods so aria2-style clients can call them explicitly:
+`RisukoCore::add_links`, the **New task** dialog, and single-URI `risuko.addUri` calls sniff the URI scheme to dispatch transparently. The JSON-RPC layer also keeps protocol-specific methods so aria2-style clients can call them explicitly:
 
 | Protocol | URI scheme(s) | RPC Method | Node.js Function | CLI |
 |----------|---------------|-----------|-----------------|-----|
@@ -401,11 +412,12 @@ configuration.
 | ED2K | `ed2k://` | `risuko.addUri` (sniffed) or `risuko.addEd2k` | `addEd2k` | `risuko download <ed2k>` |
 | M3U8/HLS | `*.m3u8`, `*.m3u` | `risuko.addUri` (sniffed) | `addM3u8` | `risuko download <url>` |
 | FTP/FTPS/SFTP | `ftp(s)://`, `sftp://` | `risuko.addUri` (sniffed) | `addFtp` | `risuko download <url>` |
-| Media (yt-dlp) | media host allowlist (~26 sites) | `risuko.addUri` (sniffed) or `risuko.addMedia` | — | `risuko download <url>` |
-| ADC / Direct Connect | `adc://`, `adcs://` | Not available over RPC (error `1`) | — | — |
-| Gnutella 0.6 | `gnutella://`, `gnet://` | Not available over RPC (error `1`) | — | — |
-| Gnutella2 (G2) | `g2://` | Not available over RPC (error `1`) | — | — |
+| Media (yt-dlp) | media host allowlist (~26 sites) | `risuko.addUri` (sniffed) or `risuko.addMedia` | `addUri` | `risuko download <url>` |
+| Soulseek | `slsk://` | `risuko.addUri` (sniffed) or `risuko.addSlsk` | `addUri` | `risuko download <slsk>` |
+| ADC / Direct Connect | `adc://`, `adcs://` | Not available over RPC (error `1`) | `addUri` | — |
+| Gnutella 0.6 | `gnutella://`, `gnet://` | Not available over RPC (error `1`) | `addUri` | — |
+| Gnutella2 (G2) | `g2://` | Not available over RPC (error `1`) | `addUri` | — |
 
-A single-URI `risuko.addUri` call sniffs `magnet:`, M3U8, ED2K, FTP/FTPS/SFTP, and allowlisted media URLs (or any `http(s)` URL with `force-ytdlp`) and dispatches to the corresponding handler. Passing multiple URIs to `risuko.addUri` requires every URI to be a plain `http(s)` mirror of one file. Legacy P2P links (`adc://`, `adcs://`, `gnutella://`, `gnet://`, `g2://`) are refused over JSON-RPC (application error code `1`) and are only accepted through `RisukoCore::add_uri` in the desktop and Android apps. The CLI's `download` command distinguishes local `.torrent` files (`risuko.addTorrent`) and media URLs (`is_media_uri` or `--ytdlp` → `risuko.addMedia`); everything else is passed to `risuko.addUri`. The Node.js API exposes protocol-specific functions (`addTorrent`, `addMagnet`, `addEd2k`, `addM3u8`, `addFtp`) that call `TaskManager` directly without scheme sniffing.
+A single-URI `risuko.addUri` call sniffs `magnet:`, M3U8, ED2K, FTP/FTPS/SFTP, Soulseek, and allowlisted media URLs (or any `http(s)` URL with `force-ytdlp`) and dispatches to the corresponding handler. Passing multiple URIs to `risuko.addUri` requires every URI to be a plain `http(s)` mirror of one file. Legacy P2P links (`adc://`, `adcs://`, `gnutella://`, `gnet://`, `g2://`) are refused over JSON-RPC (application error code `1`) and are accepted by the desktop and Android apps (`RisukoCore::add_links`) and the Node.js `addUri`. Web pages that call without an `rpc-secret` cannot add Soulseek links either. The CLI's `download` command sends local `.torrent` files to `risuko.addTorrent` and `--ytdlp` downloads to `risuko.addMedia`; everything else is passed to `risuko.addUri`. The Node.js `addUri` sniffs a single URI the same way; the API also exposes protocol-specific functions (`addTorrent`, `addMagnet`, `addEd2k`, `addM3u8`, `addFtp`) that call `TaskManager` directly without scheme sniffing.
 
-Over JSON-RPC, a task or global option may not save outside the download folders (`dir`, or an `out` that leaves the save folder) or name a local file for the engine to read (`load-cookies`, `netrc-path`, the yt-dlp `cookies` file, and an `sftp-private-key` given as a path rather than pasted key text) unless the system option `rpc-allow-any-dir` (**Let RPC clients use any local path**) is on. It is off by default and cannot be changed over RPC. Creating torrents, registering shares and the completion-script options are not available over RPC at all.
+Over JSON-RPC, a task or global option may not save outside the download folders (`dir`, or an `out` that leaves the save folder) or name a local file for the engine to read (`load-cookies`, `netrc-path`, the yt-dlp `cookies` file, and an `sftp-private-key` given as a path rather than pasted key text) unless the system option `rpc-allow-any-dir` (**Let RPC clients use any local path**) is on. It is off by default and cannot be changed over RPC, and it never applies to web pages that call without an `rpc-secret`. Creating torrents, registering shares and the completion-script options are not available over RPC at all.

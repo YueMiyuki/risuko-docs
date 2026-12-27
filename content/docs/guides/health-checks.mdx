@@ -1,14 +1,20 @@
 ---
 title: Health Checks
-description: Diagnose engine, network, BitTorrent, disk, and configuration health from a single panel.
+description: Diagnose engine, network, BitTorrent, disk, and configuration health from a single page.
 ---
 
-The desktop app ships a **Health** panel that aggregates cheap probes
+The desktop app has a **Health** page that aggregates cheap probes
 across the engine, the host system, and the saved configuration into a
-single colour-coded report. It is the first place to look when a download
+single colour-coded report; on Android it is under
+**Settings > Diagnostics & logs**. It is the first place to look when a download
 is misbehaving and you want to find out whether the problem is the
 network, the disk, the proxy, BitTorrent connectivity, or a stale config
 value.
+
+On desktop, the **Checks** tab lists problems first and refreshes while it is
+open. **Run all checks** also runs the slow probes, each group has its own
+**Run** button, and **Copy report** copies the results. Android has
+**Quick check**, **Run all checks** and **Copy JSON**. Both have a **Logs** tab.
 
 ## Categories
 
@@ -34,20 +40,22 @@ Each individual check returns one of:
 - `fail` — Broken (e.g. engine stopped, download directory missing, `yt-dlp` not on `PATH`, or a proxy unreachable during a slow probe)
 - `skipped` — Not run or not applicable (slow probe disabled, or a feature inactive or turned off, such as BitTorrent before its session starts)
 
+The app shows them as **Healthy**, **Warning**, **Failed** and **Inactive**.
+
 The category status is the worst of its checks; the overall status is the
-worst across categories. Severity order is `fail` > `warn` > `skipped` >
-`ok`, so a category of only skipped checks rolls up as `skipped`.
+worst across categories. Severity order is `fail` > `warn` > `ok` >
+`skipped`, so only a category whose checks are all skipped rolls up as `skipped`.
 
 ## Suggested Fixes
 
-Each check can carry a structured `fix` hint that the panel turns into a
+Each check can carry a structured `fix` hint that the page turns into a
 button:
 
 | Fix kind | Action |
 |----------|--------|
-| `open-preference` | Jumps to a specific Preferences pane (`target` field) |
-| `restart-engine` | Quits and relaunches the embedded engine |
-| `open-log-dir` | Reveals the log directory in the OS file manager |
+| `open-preference` | **Open setting** shows the setting on the Settings page (`target` field) |
+| `restart-engine` | **Restart engine** restarts the embedded engine |
+| `open-log-dir` | **Open log folder** reveals the log directory in the OS file manager; on Android it opens the **Logs** tab |
 
 ## Programmatic Access
 
@@ -63,7 +71,7 @@ let report = core
         HealthPlatformContext {
             autostart_enabled: Some(false),
             sleep_inhibit_active: false,
-            vault_enabled: false, // populated from core.vault.enabled()
+            vault_enabled: false, // filled in by the call
         },
     )
     .await?;
@@ -104,6 +112,8 @@ interface HealthReport {
 }
 ```
 
+`message` is a sentence in the app's language.
+
 > [!INFO]
 > Health checks are not exposed over JSON-RPC. They depend on host-side
 > state (autostart manager, sleep inhibitor, keychain vault) that the standalone
@@ -111,7 +121,7 @@ interface HealthReport {
 
 ## When to Run Slow Probes
 
-Slow probes are skipped by default so the panel stays snappy. Enabling slow
+Slow probes are skipped by default so the page stays snappy. Enabling slow
 probes (**Run all checks** in the UI, or `slow_probes: true` in code) runs these
 network probes:
 

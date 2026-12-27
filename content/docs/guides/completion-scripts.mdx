@@ -18,8 +18,9 @@ trigger a transcoder, or update an external database.
 ## Configuration
 
 The relevant keys live in `user.json`. In the desktop app, the enable toggle,
-command, arguments, and timeout fields are located under **Preferences →
-Advanced → On-Completion Script**:
+command, arguments, and timeout are under **Settings > Downloads > Completion
+script**: the switch **Run a script when a download finishes**, then
+**Command**, **Arguments**, and **Timeout (ms)**:
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -34,7 +35,7 @@ shell expansions, and pipes are not interpreted — a single argument can
 never contain whitespace. If you need shell features, wrap the pipeline in
 a dedicated shell script and point `completion-script-command` at it.
 
-**Test Script** in the same section runs the command and arguments once with
+**Test script** in the same section runs the command and arguments once with
 sample values (`/tmp/risuko-test-file`, an all-zero hash, status `complete`)
 and shows the exit code and output. It asks for [approval](#approval) first if
 the pair is not approved yet.
@@ -45,12 +46,13 @@ When a task finishes, a script runs only after you have approved that exact
 command, argument template, and executable binary. If the command and argument
 pair has not been approved yet (or the executable's contents changed on disk),
 Risuko holds the run and opens an in-app confirmation modal listing the program
-and its arguments with **Allow** and **Don't Allow** buttons. Allowing runs the
+and its arguments with **Allow** and **Don't allow** buttons. Allowing runs the
 script and records the pair so subsequent task completions run it
 automatically; declining skips the run, and Risuko does not ask again for that
 pair when tasks finish until the app restarts. It also asks for an unapproved
-pair when you save the script settings, test the script, or add a task with its
-own script; declining there saves, runs, or adds nothing.
+pair when you turn the script on, change the command or arguments while it is
+on, test the script, or add a task with its own script; declining there saves,
+runs, or adds nothing.
 
 Approvals are stored per command and arguments pair together with the
 executable's SHA-256 hash in `completion-script-approvals.json` in the app
@@ -74,12 +76,13 @@ Placeholders are substituted inside each argv token after splitting, so
 `{path}` is substituted last, so placeholder-looking text inside the file
 path is never re-expanded.
 
-In the desktop app, `risuko-core`'s `RuntimePolicies` subscribes directly to
-engine completion and error events, reads the path, hash, and any overrides
-from the task itself, and runs the script only when the task's state fits the
+In the desktop app, `risuko-core`'s runtime policies subscribe directly to
+engine completion and error events, read the path, hash, and any overrides
+from the task itself, and run the script only when the task's state fits the
 run: `complete` for a finished task, or a torrent that has started seeding, and
 `error` for a failed one. For a multi-file torrent `{path}` is the torrent's
-folder. For an `error` run it is the partial file, which can still end in
+folder, or its first selected file when **Put multi-file torrents in their own
+folder** is off. For an `error` run it is the partial file, which can still end in
 `.part`. Torrents created and seeded in place from the desktop app never run
 the script.
 
@@ -88,9 +91,9 @@ the script.
 Individual tasks can override the global settings through task option keys —
 `risuko-completion-script-command`, `risuko-completion-script-args`,
 `risuko-completion-script-timeout-ms`, and `risuko-completion-script-enabled` —
-which `risuko-core` reads from the task when it finishes. In the desktop Add
-Task dialog, set them with **Override on-completion script for this task**
-under **Advanced Options**; leaving the command empty there turns the script
+which `risuko-core` reads from the task when it finishes. In the desktop New
+task dialog, set them with **Another completion script for this task**
+under **Advanced options**; leaving the command empty there turns the script
 off for that task. The headless engine ignores per-task overrides. Notably:
 
 - Setting `risuko-completion-script-command` implicitly enables the script for
@@ -105,13 +108,12 @@ off for that task. The headless engine ignores per-task overrides. Notably:
 
 ## Output Handling
 
-The run is fire-and-forget. The desktop app logs failures (non-zero exit, spawn
-failure, or timeout) at `warn` with the captured stderr (stdout is not logged
-and successful runs are silent); the headless engine logs success at `info`
-(and stdout at `debug`) and failures at `warn`. Both streams are captured and truncated to **8 KiB** with a `...[truncated]`
-marker (the same limit applies to **Test Script**). Scripts that run
-past `completion-script-timeout-ms` are reported with `timed_out: true` and the
-process is killed.
+The run is fire-and-forget. The desktop app and the headless engine log success
+at `info` (and stdout at `debug`), and failures (non-zero exit, spawn failure,
+or timeout) at `warn` with the captured stderr. Both streams are captured and truncated to **8 KiB** with a `...[truncated]`
+marker (the same limit applies to **Test script**). Scripts that run
+past `completion-script-timeout-ms` are reported with `timed_out: true`, and the
+process and anything it started are killed.
 
 ## Headless Engines
 

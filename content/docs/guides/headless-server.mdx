@@ -94,7 +94,7 @@ CLI clients then pass `--rpc-secret <secret>`; raw JSON-RPC clients prepend `"to
 
 ### Save locations
 
-An RPC client (the CLI against a running server, curl, a web UI) can only save into the server's download folder (`dir`), its subfolders, its category folders and its task-routing folders. A task that names another `dir`, or an `out` that leads outside the save folder, is refused, and so is changing the folder settings themselves over RPC. The same rule stops RPC clients from naming local cookie, netrc and SSH key files for the server to read.
+An RPC client (the CLI against a running server, curl, a web UI) can only save into the server's download folder (`dir`), its subfolders, its category folders, its task-routing folders and its Soulseek download folder. A task that names another `dir`, or an `out` that leads outside the save folder, is refused, and so is changing the folder settings themselves over RPC. The same rule stops RPC clients from naming local cookie, netrc and SSH key files for the server to read.
 
 `rpc-allow-any-dir` lifts it. It is off by default, it cannot be changed over RPC, and the server reads it at startup:
 
@@ -106,7 +106,7 @@ The temporary engine that `risuko download` starts for itself sets its global `d
 
 ## Auto-retry and completion scripts
 
-`risuko serve`, and the temporary engine that `risuko download` starts, apply two settings the desktop app otherwise handles in its window. They come from `user.json` and are read once at startup:
+`risuko serve`, and the temporary engine that `risuko download` starts, apply two settings the desktop app otherwise handles in its window. They come from `user.json` and are read once at startup. `download` itself fails at the first error and does not wait for a retry:
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -126,10 +126,29 @@ risuko config set completion-script-command /usr/local/bin/on-done.sh
 risuko config set completion-script-args "{path} {status}"
 ```
 
-- Errors that a retry cannot fix are never retried: codes 300, 301, 302, 315, 400, 401, 502, 504, 505, 530, 531, 533, 534, 540 to 542, 550 to 554 and 560 (see [Error Codes](/docs/reference/error-codes)).
+- Errors that a retry cannot fix are never retried: codes 300, 301, 302, 315, 400, 401, 502, 504, 505, 530, 531, 533, 534, 540 to 542, 550 to 554, 560 and 570 to 572 (see [Error Codes](/docs/reference/error-codes)).
 - The script runs when a task completes (for a torrent, when its download finishes, not when seeding ends) and whenever a task fails. `{status}` and `RISUKO_STATUS` are `complete` or `error`, and the task's path and info hash are also passed as `RISUKO_PATH` and `RISUKO_HASH`. See [Completion Scripts](/docs/guides/completion-scripts) for the placeholders. Only these global settings apply; per-task overrides do not.
 - The desktop app asks you to approve a script before it first runs. A headless engine has no window to ask in and runs whatever `user.json` names, so keep that file writable only by the account that runs the server. RPC clients cannot set script options.
 - Retries and script runs are logged at `info` (`[auto-retry]`, `[completion-script]`).
+
+## Soulseek sharing
+
+With `slsk-enable` and `slsk-share-enable` on, `serve` signs in to Soulseek at start and shares the folders in `slsk-share-dirs`:
+
+```bash
+risuko config set slsk-enable true
+risuko config set slsk-username your-name
+risuko config set slsk-share-enable true
+risuko config set slsk-share-dirs '["/srv/music"]'
+```
+
+There is no command for the password. Put it in `slsk-credentials.json` in the config directory, and keep that file readable only by the account that runs the server:
+
+```json
+{ "password": "your-password" }
+```
+
+The desktop app binary also uses the password saved in the system keychain when there is no such file. Other users connect to `slsk-listen-port` (default `2234`).
 
 ## Running as a systemd Service
 
@@ -171,7 +190,7 @@ VOLUME ["/downloads", "/config"]
 CMD ["risuko", "serve", "--rpc-port", "16800"]
 ```
 
-Use the Linux build of the CLI. It is built against glibc 2.17, so it runs on Debian-based images like this one and on older glibc distributions; the release binaries are not built for musl-based images such as Alpine.
+Use the Linux build of the CLI. It is built against glibc 2.17, so it runs on Debian-based images like this one and on older glibc distributions; the release binaries are not built for musl-based images such as Alpine. The image above has neither `yt-dlp` nor `ffmpeg`: install them for media links, and `ffmpeg` also for HLS streams with a separate sound track.
 
 `XDG_CONFIG_HOME=/config` places the config directory at `/config/app.risuko.Risuko` on a fresh install (the standalone CLI and the app binary both use it). Only if a legacy `/config/dev.risuko.app` directory already exists, the standalone CLI keeps using that instead (the app binary does so only when `app.risuko.Risuko` is absent). Create two files there before starting the container. `system.json` holds `dir`, which points downloads at the volume, and `rpc-secret`. `user.json` holds `rpc-host`, which must be `0.0.0.0`. `rpc-host` is a user key: without `user.json` its default `127.0.0.1` overrides `system.json`, binding the container's loopback so the published port never reaches the server. Missing keys are filled from defaults.
 

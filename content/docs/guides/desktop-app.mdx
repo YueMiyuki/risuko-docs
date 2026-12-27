@@ -9,36 +9,37 @@ or the Node.js package unless noted below.
 
 ## Scheduled Starts
 
-Waiting or paused non-torrent tasks can be scheduled from the task row's
-**Schedule…** action (clock button), which opens a date and time picker. The Add
-Task dialog has a **Time** field under **Advanced Options**, and on Android the
-task's edit sheet has a **Delay start (minutes)** field. Scheduling sets the
-task's `startAt` timestamp and moves its status to `scheduled`, keeping it out of
-the active worker queue until the time arrives. (At task creation, a Unix
-timestamp can also be passed via the `risuko-start-at` task option.)
+Waiting or paused non-torrent tasks can be scheduled with **Schedule…** in the
+task's menu (**More actions** or right-click), which opens a date and time
+picker. The **New task** dialog has a **Time** field under **Advanced options**,
+and on Android the task's edit sheet has a **Delay start (minutes)** field.
+Scheduling sets the task's `startAt` timestamp and moves its status to
+`scheduled`, keeping it out of the active worker queue until the time arrives.
+(At task creation, a Unix timestamp can also be passed via the `risuko-start-at`
+task option.)
 
 - Torrent and magnet tasks are not schedulable.
-- Scheduled tasks appear in the **Scheduled** list and can be rescheduled from
-  the task row actions.
-- **Start Now** clears `startAt` and moves the task back to `waiting`.
+- Scheduled tasks appear in the **Scheduled** list and can be rescheduled with
+  **Reschedule…** in the task's menu.
+- **Start now** clears `startAt` and moves the task back to `waiting`.
 - If Risuko notices a due task within 5 minutes of its start time, it starts
   it. If the task is more than 5 minutes overdue when Risuko checks (for
   example, because the app was not running), it stays scheduled with
   `scheduleMissed: true` and the app shows a missed-schedule dialog.
 
 These controls are part of the in-process `risuko-core` facade
-(`set_task_schedule`, `start_task_now`, `get_missed_schedules`, and
-`list_tasks(TaskViewFilter::Scheduled, ...)`) used by the desktop and Android
+(`schedule_task`, `start_task_now`, `missed_schedules`, and `list_tasks`
+with `TaskFilter::Scheduled`) used by the desktop and Android
 apps rather than the JSON-RPC surface.
 
 ## Queue Ordering
 
-When default sorting is active and no search or tag filter is applied, drag a
-task row by its reorder grip, which replaces the status dot on hover. Tasks move
-only among those in the same state (running, waiting or paused, or scheduled),
-and dragging a selected row moves the selected rows of that state with it. With
-the grip focused, the arrow keys move the task one slot, and Home or End moves it
-to the top or bottom of its group.
+In **Default order**, with no search or tag filter, drag a task row by its
+reorder grip, which shows at the start of the row on hover. Tasks move only among
+those in the same state (running, waiting or paused, or scheduled), and dragging
+a selected row moves the selected rows of that state with it. With a task
+selected, **Alt+Up** and **Alt+Down** move it one place. The **Completed** and
+**Stopped** lists cannot be reordered.
 
 Each reorder action calls `RisukoCore::reorder_tasks` with the moved GIDs,
 target GID, and placement side.
@@ -56,27 +57,30 @@ are only seeding, including finished eD2K downloads, do not hold a download slot
 ## Clipboard Watch
 
 On desktop platforms, Risuko watches the clipboard by default and shows a small
-prompt when copied text looks like a download link. Android does not run the
-clipboard monitor.
+prompt, **Download this link?**, when copied text looks like a download link.
+**Download** opens **New task**. Android does not run the clipboard monitor.
 
-The watcher always accepts `magnet:?xt=`, `ed2k://|file|`, `thunder://`,
+The watcher always accepts `magnet:`, `ed2k://`, `slsk://`, `adc://`,
+`adcs://`, `dchub://`, `nmdc://`, `gnutella:`, `gnet:`, `g2:`, `thunder://`,
 `flashget://`, `qqdl://`, `ftp://`, `ftps://`, and `sftp://` links. For
 `http://` and `https://` links, it prompts only when the last URL path segment
-ends with one of the configured extensions. Text longer than 8 KiB or
+ends with one of the configured extensions. Media-site links that need yt-dlp
+never prompt, and other `.m3u8` and `.m3u` links always do. Text longer than 8 KiB or
 containing newlines is ignored, and the same text does not prompt twice in a
 row.
 
-The relevant user config keys are:
+The settings are **Watch the clipboard for links** and **File types to watch
+for** in **Settings > General > Tasks**. The relevant user config keys are:
 
 | Key | Default | Description |
 |-----|---------|-------------|
 | `clipboard-watch` | `true` on desktop | Enable the monitor |
-| `clipboard-watch-extensions` | Archive, installer, media, document, `.torrent`, `.meta4`, and `.metalink` extensions (`.m3u8` and `.nzb` are included only in the empty-list fallback) | Allowed HTTP(S) file extensions |
-| `clipboard-watch-notice-seen` | `false` on desktop | Persisted config flag (not currently shown in the GPUI desktop UI) |
+| `clipboard-watch-extensions` | Archive, installer, media, document, `.torrent`, `.meta4`, and `.metalink` extensions | Allowed HTTP(S) file extensions |
+| `clipboard-watch-notice-seen` | `false` on desktop | Set once the app has shown its one-time message that it watches the clipboard |
 
 ## Create Torrent
 
-The **Create Torrent** button in the **Add Task** dialog opens a dialog that
+The **Create torrent…** button in the **New task** dialog opens a dialog that
 builds a `.torrent` file from a file or folder on this device. The standalone
 CLI has an equivalent [`risuko create-torrent`](/docs/cli/commands#create-torrent)
 command with additional options.
@@ -101,9 +105,10 @@ Creating a torrent is a local action. It is not available over JSON-RPC.
 
 ## Mirrors
 
-The Add Task dialog has a **Mirrors** tab next to **Links**. Enter the URLs of
-one file, one per line. Risuko creates a single task with the first URL as the
-primary link and downloads the file's pieces from all mirrors at once.
+In the **New task** dialog, paste the URLs of one file and check **These links
+are one file (mirrors)**. Risuko creates a single task with the first URL as the
+primary link and downloads the file's pieces from all mirrors at once. You can
+also open an item's **Details** and enter links in its **Mirrors** field.
 
 - Only plain `http://` and `https://` file links are accepted. Duplicate URLs
   are dropped (scheme and host are compared case-insensitively while path and
@@ -112,57 +117,63 @@ primary link and downloads the file's pieces from all mirrors at once.
   submitted until removed.
 - By default Risuko measures each mirror's speed and gives faster mirrors more of
   the connections. A mirror that fails or slows down hands its pieces to the
-  others, and the last pieces go to the fastest mirror. Setting `uri-selector`
-  to `"inorder"` in `system.json` (or via `risuko config set uri-selector inorder`)
-  uses mirrors in the order listed instead.
+  others, and the last pieces go to the fastest mirror. **Settings > Network and
+  proxy > Reliability > Mirror selection** (`uri-selector`) can be set to **In
+  the order given** (`inorder`) to use mirrors in the order listed instead.
 - A task's Authorization header goes only to mirrors with the same scheme, host,
-  and port as the first link. Setting `send-auth-to-all-mirrors` to `true` in
-  `system.json` (or via `risuko config set`) also sends it to every other HTTPS
-  mirror.
-- Mirrors can be added or removed per item in the **Add Task** dialog, and on
-  the **Sources** tab of the **Edit Task** dialog.
+  and port as the first link. **Send login to all HTTPS mirrors**
+  (`send-auth-to-all-mirrors`, in the same block) also sends it to every other
+  HTTPS mirror.
+- Mirrors can be added or removed per item in the **New task** dialog, and on
+  the **Sources** tab of the **Edit task** dialog.
 
-When a task has two or more mirrors, selecting its row lists them with each
-mirror's address, completed bytes, speed, and connection count, and marks a
-mirror that is failing or not in use. The same values are available through
-JSON-RPC (`tellStatus` `mirrors` and `getServers`) and the Node.js API.
+When a task has two or more mirrors, its details (**Details** in the task's menu)
+list them under **Mirrors** with each mirror's address, completed bytes, speed,
+and connection count, and marks a mirror that is failing or not in use. The same
+values are available through JSON-RPC (`tellStatus` `mirrors` and `getServers`)
+and the Node.js API.
 
 ## Task Rows
 
 While a task is running, BitTorrent and eD2K rows show an upload speed next to
-the download speed, and a seeding row shows only the upload speed. Seeding is off
-by default: turn on **Seed after downloading** (`enable-seeding`) in
-**Preferences > Basic**, or set a rule for one task on the **Seeding** tab of
-**Edit Task**. The global `keep-seeding`, `seed-ratio`, and `seed-time` settings
-apply only while it is on, to BitTorrent and finished eD2K downloads alike, and
-**Stop Seeding** works for both. eD2K uploading is controlled by **Share files
-over ED2K** (`ed2k-enable-upload`) in **Preferences > Advanced** (on by default,
-applied when the engine restarts).
+the download speed, and a seeding row shows only the upload speed. Seeding is
+off by default: turn on **Seed after downloading** (`enable-seeding`) in
+**Settings > P2P > BitTorrent**, or set a rule for one task on the **Seeding**
+tab of **Edit task**. The global `keep-seeding`, `seed-ratio`, and `seed-time`
+settings apply only while it is on, to BitTorrent and finished eD2K downloads
+alike, and **Stop seeding** works for both. eD2K uploading is controlled by
+**Share files over eD2K** (`ed2k-enable-upload`) in **Settings > P2P > eD2K**
+(on by default; the engine restarts to apply it).
 
 The sidebar counts and the open list refresh when the engine adds or removes
 tasks, for example a task added over RPC or from the command line. The engine
 sends at most one such signal per second.
 
 Progress and speeds update while the window is in front. To keep them updating
-while the window is visible but not in front, turn on **Refresh UI in
-background** under **Preferences > Appearance** (off by default).
+while the window is visible but not in front, turn on **Refresh in the
+background** under **Settings > Appearance > Window** (off by default).
+
+The Dock icon on macOS and the taskbar button on Windows show the overall
+download progress.
 
 Deleting a task together with its files keeps files that other downloads in the
 list still use. For an unfinished HTTP, FTP/SFTP, HLS, or eD2K download, it
 removes the partial data and leaves an existing file that has the final name.
 
-A torrent has a **Check files again** button in its detail pane (on Android, in
-the **More actions** menu of the task screen). It reads the files on disk again
-and downloads missing or damaged data. A torrent seeded from your own files is
-never changed and stops with error `505` instead.
+A torrent has **Check files again** in its task menu (**More actions** or
+right-click; on Android, in the **More actions** menu of the task screen). It
+reads the files on disk again and downloads missing or damaged data. A torrent
+seeded from your own files is never changed and stops with error `505` instead.
 
-**Preferences > Basic** sets the overall download and upload speed limits, and a
-separate **BitTorrent upload limit** (`bt-upload-rate-limit`). The lower of the
-two upload limits applies, and `0` means no separate cap.
+Turn on **Limit the speed** in **Settings > Downloads > Speed** to set the
+overall **Download limit** and **Upload limit**. A separate **BitTorrent upload
+limit** (`bt-upload-rate-limit`) is in **Settings > P2P > BitTorrent**. The lower
+of the two upload limits applies, and `0` means no separate cap. None of these
+limits applies while **Limit the speed** is off.
 
 ## Download Stats
 
-The **Stats** page records per-minute samples from active tasks. It shows
+The **Statistics** page records per-minute samples from active tasks. It shows
 received bytes, protocol totals, and per-minute speed history. Received bytes are
 charted by hour for ranges up to two days, by day up to 62 days, and by month for
 longer ones. Speed buckets are retained for 365 days, and a range that starts
@@ -176,36 +187,41 @@ only the pieces that changed.
 Stats are owned by `risuko-core` (backed by `DownloadStatsManager` in
 `risuko-engine`, not JSON-RPC or the Node.js API) and exposed to the desktop
 and Android UIs via `get_download_stats` and `get_stats_timeline`, while
-`RuntimePolicies` records per-minute samples from active tasks internally.
+`risuko-core` records per-minute samples from active tasks internally.
 
-When cloud sync includes the `stats` category, the desktop app exports and
-merges this same stats store. An upload is limited to about 1.9 MB, so it carries
+When cloud sync includes the `stats` category, the apps export and
+merge this same stats store. An upload is limited to about 1.9 MB, so it carries
 only as many of the newest minutes of speed history as fit, and each device keeps
-its own older ones. `purge-record-on-start` clears the stats store on startup
-along with completed/stopped task records.
+its own older ones. Clearing finished downloads, including with **Clear history
+at launch** (`purge-record-on-start`), keeps the stats. On desktop, **Clear
+statistics** on the **Statistics** page deletes them.
 
 ## Appearance
 
-**Preferences > Appearance** sets the theme (**Auto**, **Light**, or **Dark**)
+**Settings > Appearance** sets the theme (**Auto**, **Light**, or **Dark**)
 and a separate color scheme for light and dark mode, including Catppuccin, Tokyo
 Night, Nord, Gruvbox, Rosé Pine, and **OLED Dark**. **Custom** lets you pick the
-accent, background, text, success, warning, and danger colors.
+accent, background, text, success, warning, and danger colors. It also sets the
+text **Size** and, on desktop, the **Font**, the **Task list** style (**Cards** or
+**Compact**), and **Narrow sidebar**.
 
 ## Updates And First Run
 
 Tagged release builds publish minisign-signed updater metadata. When triggered
-from the app menu, tray menu, or **About** dialog, the GPUI desktop updater
+from the app menu, tray menu, **About** dialog, or **Check now** in **Settings >
+General > Updates**, the GPUI desktop updater
 queries `https://risuko.app/api/update/<target>/<arch>/<current_version>`
 (honoring the `update-app` proxy scope and bypass list). If there is a newer
 version, the app asks for confirmation, then downloads it, verifies its
 signature, installs it, and relaunches. On Linux, in-place updates need the
-AppImage. With `auto-check-update` on (**Preferences > Advanced**), the app also
-checks shortly after it starts, at most once a day.
+AppImage. With **Check for updates automatically** (`auto-check-update`) on in
+**Settings > General > Updates**, the app also checks shortly after it starts, at
+most once a day.
 
 Installs managed by a package manager (`.deb` and `.rpm` packages, the AUR
-package, Flatpak) disable in-app update checks: the app and tray menus hide **Check for Updates**
-and the updater returns no update (the **Check Updates** button in **About**
-reports up to date). New versions come from your package manager.
+package, Flatpak) disable in-app update checks: the app and tray menus hide
+**Check for Updates…**, **About** and **Settings** show no update button, and
+the updater returns no update. New versions come from your package manager.
 
 `auto-check-update` defaults to `false` on every platform. The first-launch
 legal gate is recorded with `legal-accepted`; this flag is local to the device
@@ -213,18 +229,20 @@ and is excluded from cloud sync.
 
 ## Editing a Task
 
-Task row hover actions include an **Edit** button (pencil icon) for active,
-waiting, paused, scheduled, and errored tasks. Completed and removed tasks do
-not show the Edit button.
+**Edit…** in a task's menu (**More actions** or right-click) opens the **Edit
+task** dialog for active, seeding, waiting, paused, scheduled, and errored tasks.
+Completed and removed tasks do not have it.
 
 - Non-torrent tasks have the tabs **General** (filename `out`, save directory
-  `dir`, split/connection count, and download limit), **Sources** (primary URI
-  and mirrors), and **Network** (proxy, user agent, referer, cookie, and
-  authorization header). Changing the primary URI, directory, or filename
-  restarts the worker after relocating any `.part` file when possible. Finished
-  files of a Metalink or Usenet task stay where they are.
-- Torrent tasks have the tabs **Trackers** (append trackers) and **Network**,
-  without changing URIs, save path, or filename.
+  `dir`, split/connection count, download limit, checksum, and for eD2K an
+  upload limit), **Sources** (primary URI and mirrors), and **Network** (proxy,
+  user agent, referer, cookie, and authorization header). Changing the primary
+  URI, directory, or filename restarts the worker after relocating any `.part`
+  file when possible. Finished files of a Metalink or Usenet task stay where
+  they are.
+- Torrent tasks have the tabs **Trackers** (append trackers), **Files** (choose
+  what to download, if there is more than one file), **General** (download and
+  upload limits), and **Network**, without changing URIs, save path, or filename.
 - Torrent and eD2K tasks also have a **Seeding** tab: **Use the global setting**,
   **Seed until I stop it**, **Stop at a ratio or after a time** (`seed-ratio`,
   `seed-time`), or **Don't seed**. A torrent you created from your own files
@@ -235,65 +253,74 @@ not show the Edit button.
 ## Restarting a Task
 
 Failed (`error`) and removed (`removed`) tasks can be restarted directly in
-place via `restart_task`, keeping cookies, user agent, referer, proxy, speed
-limits, mirrors, and a torrent's file selection. Completed tasks cannot be
-restarted in place — the engine rejects restarting a `complete` task (add the
-task again to download another copy). A removed torrent restarts from its magnet
-link, saved metadata, or info hash. If none of those is left, or a removed
-Usenet task no longer has its article list, Restart reports that the torrent or
-NZB has to be added again. Restarting a failed HTTP, FTP/SFTP, or Metalink
-download continues from its partial file when the server supports resuming.
+place with **Restart** (`restart_task`), keeping cookies, user agent, referer,
+proxy, speed limits, mirrors, and a torrent's file selection. Completed tasks
+cannot be restarted in place — the engine rejects restarting a `complete` task.
+**Restart** on a completed task opens **New task** with its link (on desktop also
+with its options), to download another copy. A removed torrent restarts from its
+magnet link, saved metadata, or info hash. If none of those is left, or a
+removed Usenet task no longer has its article list, Restart reports that the
+torrent or NZB has to be added again. Restarting a failed HTTP, FTP/SFTP, or
+Metalink download continues from its partial file when the server supports
+resuming.
 
 ## RPC Server Settings
 
-The **RPC** section of **Preferences > Advanced** controls the engine's
-JSON-RPC listen port, secret, PeerBanHelper listener, and path restrictions.
+The **RPC** block of **Settings > Advanced** controls the engine's JSON-RPC
+listen port, secret, and path restrictions, and the **PeerBanHelper** block below
+it controls the PeerBanHelper listener.
 
-- **RPC Listen Port** and **RPC Secret** set the port and the token that clients
-  must send, with a random secret generator and one-click **Copy RPC URL**.
-- **Server Address** (`rpc-host`) is **This device only** (`127.0.0.1`, the
-  default) or **All network interfaces** (`0.0.0.0`), and applies when the engine
-  restarts. With `0.0.0.0` (IPv4 only), other devices on the network can reach
-  the RPC port and, when enabled, the PeerBanHelper port, and anyone who knows
-  the secret can add and control downloads. A remote client has to use the
-  computer's IP address, because a request addressed by a host name other than
-  `localhost` or the configured address is refused by the `Host` check.
-- **Let RPC clients use any local path** (`rpc-allow-any-dir`) is off by default.
-  While it is off, a task added over RPC can only be saved in the download folder
-  or its subfolders and in your category and routing folders. RPC clients also
-  cannot change those folder settings, or make the app read a cookie, netrc, or
-  SSH key file. The switch cannot be changed over RPC. Neither it nor `rpc-host`
-  is included in cloud sync.
+- **Port** and **Secret** set the port and the token that clients must send. A
+  random secret is generated on first run, and a button generates a new one.
+  **Copy** on the **Address** row copies the RPC URL.
+- **Reachable from** (`rpc-host`) is **This device only** (`127.0.0.1`, the
+  default) or **All network interfaces** (`0.0.0.0`), which needs a secret. The
+  engine restarts by itself to apply it. With `0.0.0.0` (IPv4 only), other
+  devices on the network can reach the RPC port and, when enabled, the
+  PeerBanHelper port, and anyone who knows the secret can add and control
+  downloads. A remote client has to use the computer's IP address, because a
+  request addressed by a host name other than `localhost` or the configured
+  address is refused by the `Host` check.
+- **Let RPC clients use any local path** (`rpc-allow-any-dir`) is off by
+  default. While it is off, a task added over RPC can only be saved in the
+  download folder, the Soulseek download folder, your category and routing
+  folders, or their subfolders. RPC clients also cannot change those folder
+  settings, or make the app read a cookie, netrc, or SSH key file. The switch
+  cannot be changed over RPC. Neither it nor `rpc-host` is included in cloud
+  sync.
 - **Allow any website to access local RPC** (`rpc-allow-origin-all`) is off by
   default. When it is on and the RPC secret is blank, any website you open on
   this device can view, add, control, and delete downloads and change download
   settings. Such a website stays inside the download folders even when **Let RPC
-  clients use any local path** is on. With a secret set, websites must still send
-  it. The switch cannot be changed over RPC and is not included in cloud sync.
+  clients use any local path** is on, and cannot add, resume, or change Soulseek
+  downloads. With a secret set, websites must still send it. The switch cannot be
+  changed over RPC and is not included in cloud sync.
 
 ## Android Notes
 
 - **Storage.** Saving to shared storage needs the **All files access** permission
   (on Android 10 and earlier, the storage permission). Risuko asks for it when you
-  choose a folder or files on shared storage. Opening a downloaded file works for
+  tap **New task**, share a folder, or receive files, and **Storage access** in
+  **Settings > Downloads** asks for it too. Opening a downloaded file works for
   anything under shared storage and the app's own folders.
 - **Backups.** The app opts out of Android backup and device-to-device transfer,
   so its settings and task list are not carried to a new phone. Use cloud sync to
   move settings.
-- **Background downloads.** While tasks are running, waiting to start, or due for
-  a retry, Risuko shows a persistent notification from a foreground service of
-  the data-sync type. Scheduled downloads keep it up too, unless an exact alarm
-  will start them and the next one is more than 10 minutes away. If Android
-  refuses to start that service, or stops it when the system's time limit for
-  data-sync services is reached, Risuko removes the notification and stops the
-  service instead of failing.
+- **Background downloads.** While tasks are running, waiting to start, or due
+  for a retry, or files are being shared or uploaded, Risuko shows a persistent
+  notification from a foreground service of the data-sync type. Uploads to cloud
+  sinks count only while **Keep awake while downloading** is on. Scheduled
+  downloads keep it up too, unless an exact alarm will start them and the next
+  one is more than 10 minutes away. If Android refuses to start that service, or
+  stops it when the system's time limit for data-sync services is reached,
+  Risuko removes the notification and stops the service instead of failing.
 - **Screen off.** While that notification is shown, Risuko keeps the phone awake
   for as long as something is being transferred, so downloads go on with the
-  screen off. This uses more battery. Turn off **Prevent system sleep while
-  downloading** in **Settings** to let the phone sleep. A peer-to-peer download
-  that has had no traffic for 15 minutes does not keep it awake.
+  screen off. This uses more battery. Turn off **Keep awake while
+  downloading** in **Settings > General** to let the phone sleep. A
+  peer-to-peer download that has had no traffic for 15 minutes does not keep it awake.
 - **Scheduled downloads.** An exact alarm starts them on time, even after the app
   has been closed or the phone restarted. On Android 12 and later this needs
   **Alarms & reminders** access, which **Start scheduled downloads on time** in
-  **Settings** opens. Without it, a scheduled download may start late or be
+  **Settings > General** opens. Without it, a scheduled download may start late or be
   missed.

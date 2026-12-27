@@ -3,29 +3,15 @@ title: Trait System
 description: How Risuko decouples the engine from runtime environments using Rust traits.
 ---
 
-The engine uses three traits (defined in `crates/risuko-engine/src/traits.rs`) to abstract away environment-specific behavior. The shared application core (`crates/risuko-core`) provides the implementations used by the GPUI desktop app and the Android JNI library; the CLI and Node.js bindings bypass the traits and run the engine through `StandaloneEngine` (`risuko-engine/src/standalone.rs`), which creates the `TaskManager`, the `EventBroadcaster` and the RPC server itself.
+The engine uses two traits (defined in `crates/risuko-engine/src/traits.rs`) to abstract away environment-specific behavior. The shared application core (`crates/risuko-core`) provides the implementations used by the GPUI desktop app and the Android JNI library; the CLI and Node.js bindings bypass the traits and run the engine through `StandaloneEngine` (`risuko-engine/src/standalone.rs`), which creates the `TaskManager`, the `EventBroadcaster` and the RPC server itself.
 
-## ConfigDirProvider
+## Config directory
 
-Controls where configuration and data files are stored.
-
-```rust
-pub trait ConfigDirProvider: Send + Sync {
-    fn config_dir(&self) -> PathBuf;
-}
-```
-
-The consumer is `ConfigManager::new(&dyn ConfigDirProvider)`. `ConfigManager::with_dir(PathBuf)` also exists for an explicit path.
-
-### Implementations
-
-| Implementation | Used By | Behavior |
-|---------------|---------|----------|
-| `AppConfigDir` | Desktop & Android apps (`risuko-core/src/paths.rs`) | Wraps the resolved `AppPaths::config_dir` (`app.risuko.Risuko` on desktop, app-private files dir on Android) |
+Configuration and data file locations are not behind a trait: `ConfigManager::with_dir(PathBuf)` takes the directory. The desktop and Android apps pass `AppPaths::config_dir` (`risuko-core/src/paths.rs`), which comes from `gui_config_dir` on desktop (see below) and is the app-private files dir on Android.
 
 ### Default directory (CLI, NAPI)
 
-The CLI and Node.js bindings do not implement the trait. Each resolves the directory with a shared helper (`standalone_config_dir`, called from `get_config_dir` in `risuko-cli/src/commands.rs` and from `risuko-napi/src/lib.rs`) and loads `system.json` / `user.json` from it directly. In Node.js, `startEngine({ configDir })` overrides the default:
+The CLI and Node.js bindings each resolve the directory with a shared helper (`standalone_config_dir`, called from `EngineHost::standalone` in `risuko-cli/src/host.rs` and from `risuko-napi/src/lib.rs`) and load `system.json` / `user.json` from it directly. In Node.js, `startEngine({ configDir })` overrides the default:
 
 ```rust
 // risuko-engine/src/standalone.rs
@@ -45,32 +31,36 @@ Receives engine events and forwards them to the host environment.
 
 ```rust
 pub trait EventSink: Send + Sync {
-    fn emit(&self, event: &str, payload: Value);
+    fn emit(&self, event: AppEvent);
 }
 ```
+
+`AppEvent` (`engine/events.rs`) is `Task(EngineEvent)`, `TaskListChanged` or `UploadsChanged`.
 
 ### Implementations
 
 | Implementation | Used By | Behavior |
 |---------------|---------|----------|
-| `NoopEventSink` | Engine tests | Discards events silently |
-| `CoreEventSink` | Desktop & Android apps (`risuko-core/src/runtime_policies.rs`) | Passed directly to `UploadSinkManager::new(storage, event_sink)` and `start_engine`; dispatches engine and upload events into `RuntimePolicies` (auto-retry, completion scripts, stats sampling, tray/UI broadcasts) |
+| `NoopEventSink` | Engine tests only (compiled under `#[cfg(test)]`) | Discards events silently |
+| `Policies` | Desktop & Android apps (`risuko-core/src/policies`) | Passed to `UploadSinkManager::new(storage, event_sink)` and `start_engine`; queues engine and upload events for a worker that handles auto-retry, completion scripts, stats sampling, shutdown when complete, keep-awake and the `CoreEvent`s the UI listens to |
 
-The Node.js bindings and the standalone CLI use the `EventBroadcaster` that `StandaloneEngine` creates instead of constructing an `EventSink`: the NAPI `on_event` calls `events.subscribe()` and forwards each `EngineEvent` to a JS callback through a `ThreadsafeFunction`, while the CLI hands the broadcaster to its `RpcServer`, whose WebSocket handler subscribes and relays events to RPC clients.
+The Node.js bindings and the standalone CLI use the `EventBroadcaster` that `StandaloneEngine` creates instead of constructing an `EventSink`: the NAPI `on_event` calls `events.subscribe()` and forwards each `EngineEvent` that has a notification name to a JS callback through a `ThreadsafeFunction`, while the RPC server's WebSocket handler subscribes and relays events to RPC clients.
 
 ### NoopEventSink
 
 ```rust
+#[cfg(test)]
 pub struct NoopEventSink;
 
+#[cfg(test)]
 impl EventSink for NoopEventSink {
-    fn emit(&self, _event: &str, _payload: Value) {}
+    fn emit(&self, _event: AppEvent) {}
 }
 ```
 
 ## StorageBackend
 
-Persistent key-value storage for upload-sink configuration, download statistics, and other state.
+Persistent key-value storage for upload-sink configuration and download statistics.
 
 ```rust
 pub trait StorageBackend: Send + Sync {
@@ -149,42 +139,36 @@ impl StorageBackend for FileStorage {
 
 ## How the Engine Uses Traits
 
-`DownloadStatsManager` takes a `dyn StorageBackend`, `UploadSinkManager` takes a `dyn StorageBackend` and a `dyn EventSink`; `ConfigManager` takes a `&dyn ConfigDirProvider`; `TaskManager` takes a concrete `EventBroadcaster` and a `&Path` for the config directory:
+`DownloadStatsManager` takes a `dyn StorageBackend`, `UploadSinkManager` takes a `dyn StorageBackend` and a `dyn EventSink`; `TaskManager` takes a concrete `EventBroadcaster` and a `&Path` for the config directory:
 
 ```rust
-// Application core setup (simplified, crates/risuko-core/src/facade.rs)
-let config_dir_provider = paths.config_provider();
+// Application core setup (simplified, crates/risuko-core/src/facade/mod.rs)
+let config_mgr = ConfigManager::with_dir(paths.config_dir.clone())?;
 let storage: Arc<dyn StorageBackend> = Arc::new(AppStorage::new(paths.data_dir.clone()));
 
-let config = ConfigManager::new(&config_dir_provider)?;
+let stats = Arc::new(DownloadStatsManager::new(storage.clone()));
+let config = Arc::new(Mutex::new(config_mgr));
+let policies = Policies::new(config.clone(), stats.clone(), &paths.config_dir, runtime.handle());
+let upload_sinks = Arc::new(UploadSinkManager::new(storage, policies.clone()));
 
-let stats = DownloadStatsManager::new(storage.clone());
-let event_sink: Arc<dyn EventSink> = Arc::new(CoreEventSink::new(policies.clone(), rt_handle));
-let upload_sinks = UploadSinkManager::new(storage, event_sink.clone());
-
-let engine_config = ConfigManager::with_dir(paths.config_dir.clone())?;
-start_engine(&engine_config, event_sink, Some(upload_sinks)).await?;
+// Later, in RisukoCore::start_engine
+let config_snapshot = ConfigManager::with_dir(paths.config_dir.clone())?;
+engine::start_engine(&config_snapshot, policies.clone(), Some(upload_sinks.clone())).await?;
 ```
 
-Inside `start_engine` (`engine/mod.rs`), an event bridge subscribes to the `EventBroadcaster` and forwards each `EngineEvent` to the `EventSink` as `engine:download-start`, `engine:download-pause`, `engine:download-stop`, `engine:download-complete`, `engine:download-error`, `engine:bt-download-complete` and `engine:bt-files-checked`. The payload is the `gid`, plus `seeded` or `seeding` on the two completion events, and `missing` (bytes still to download) and `paused` on `engine:bt-files-checked`. A second task emits `engine:task-list-changed` (an empty payload, at most once a second) whenever tasks are added or removed, and on some status changes that have no event of their own. Consumers that bypass `start_engine` use `StandaloneEngine`, which passes its own `EventBroadcaster` to its `RpcServer` — NAPI also subscribes via `events.subscribe()` and forwards each `EngineEvent` to a JS callback, while the CLI's `RpcServer` subscribes and relays events to RPC clients; the trait surface only matters for `ConfigManager`, `UploadSinkManager`, `DownloadStatsManager`, and for `start_engine` in `engine/mod.rs`.
+Inside `start_engine` (`engine/mod.rs`), an event bridge subscribes to the `EventBroadcaster` and forwards each `EngineEvent` to the `EventSink` as `AppEvent::Task`. The events are `DownloadStart`, `DownloadPause`, `DownloadStop`, `DownloadComplete`, `DownloadError`, `BtDownloadComplete` and `BtFilesChecked`. Each carries the `gid`, plus `seeded` or `seeding` on the two completion events, and `missing` (bytes still to download) and `paused` on `BtFilesChecked`. A second task emits `AppEvent::TaskListChanged` (at most once a second) whenever tasks are added or removed, and on some status changes that have no event of their own. `UploadSinkManager` emits `AppEvent::UploadsChanged` when upload jobs change. Consumers that bypass `start_engine` use `StandaloneEngine`, which passes its own `EventBroadcaster` to its `RpcServer` — NAPI also subscribes via `events.subscribe()`, while the CLI's `RpcServer` subscribes and relays events to RPC clients; the trait surface only matters for `UploadSinkManager`, `DownloadStatsManager`, and for `start_engine` in `engine/mod.rs`.
 
 ## Custom Implementations
 
 You can implement these traits to integrate Risuko into other environments:
 
 ```rust
-use risuko_engine::{ConfigDirProvider, EventSink, StorageBackend};
-
-struct MyConfigDir;
-impl ConfigDirProvider for MyConfigDir {
-    fn config_dir(&self) -> PathBuf {
-        PathBuf::from("/my/app/config")
-    }
-}
+use risuko_engine::engine::events::AppEvent;
+use risuko_engine::EventSink;
 
 struct MyEventSink { /* your state */ }
 impl EventSink for MyEventSink {
-    fn emit(&self, event: &str, payload: Value) {
+    fn emit(&self, event: AppEvent) {
         // Send to your event system
     }
 }

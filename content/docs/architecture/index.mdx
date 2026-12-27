@@ -27,26 +27,27 @@ Risuko follows a layered architecture where the core download engine is fully de
     <div className="grid grid-cols-3 gap-3 text-center">
       <div className="rounded-md border bg-fd-background px-3 py-2">Config Module</div>
       <div className="rounded-md border bg-fd-background px-3 py-2">Engine Manager</div>
-      <div className="rounded-md border bg-fd-background px-3 py-2">Protocol Handlers<br/><span className="text-fd-muted-foreground text-xs">HTTP, BT (risuko-bt), ED2K/Kad (risuko-ed2k), Usenet/NZB, Metalink, M3U8, FTP/SFTP, Media (yt-dlp), ADC/DC, Gnutella, G2, Upload Sinks</span></div>
+      <div className="rounded-md border bg-fd-background px-3 py-2">Protocol Handlers<br/><span className="text-fd-muted-foreground text-xs">HTTP, BT (risuko-bt), ED2K/Kad (risuko-ed2k), Usenet/NZB, Metalink, M3U8, FTP/SFTP, Media (yt-dlp), Soulseek (risuko-slsk), ADC/DC, Gnutella, G2, Upload Sinks</span></div>
       <div className="rounded-md border bg-fd-background px-3 py-2">RPC Server</div>
       <div className="rounded-md border bg-fd-background px-3 py-2">Events Broadcast</div>
       <div className="rounded-md border bg-fd-background px-3 py-2">Stats Manager<br/><span className="text-fd-muted-foreground text-xs">app download-history samples</span></div>
-      <div className="rounded-md border bg-fd-background px-3 py-2">Traits<br/><span className="text-fd-muted-foreground text-xs">ConfigDir, Events, Storage</span></div>
+      <div className="rounded-md border bg-fd-background px-3 py-2">Traits<br/><span className="text-fd-muted-foreground text-xs">EventSink, StorageBackend</span></div>
     </div>
   </div>
 </div>
 
 ## Cargo Workspace
 
-The project is organized as a Cargo workspace under `crates/` with thirteen crates:
+The project is organized as a Cargo workspace under `crates/` with fourteen crates:
 
 | Crate | Type | Description |
 |-------|------|-------------|
 | `risuko-engine` | Library | Core engine — protocol handlers, task manager, RPC server, upload sinks, download stats store, and `StandaloneEngine`, which the CLI and the Node.js bindings run |
 | `risuko-bt` | Library | In-tree BitTorrent engine (v1, v2 per BEP 52, and hybrid), including torrent creation, consumed by `risuko-engine` |
 | `risuko-ed2k` | Library | eD2K and Kademlia engine: downloads, upload serving and the shared-file registry |
+| `risuko-slsk` | Library | Soulseek client: search, browsing, downloads and sharing |
 | `risuko-http` | Library | Minimal `hyper` v1 HTTP client (TLS pool that trusts the bundled roots and the operating system's certificate store, SOCKS5/HTTP proxy, redirects, cookies, gzip/br/deflate decompression, pluggable DNS resolver with optional DNS-over-HTTPS) — no `reqwest` dep |
-| `risuko-util` | Library | Rate limiter and filename helpers shared by the engine, BitTorrent, eD2K and sharing crates |
+| `risuko-util` | Library | Rate limiter and filename helpers shared by the engine, BitTorrent, eD2K, Soulseek and sharing crates |
 | `risuko-cookies` | Library | Browser cookie extraction (Chromium, Firefox, and macOS Safari `.binarycookies`) |
 | `risuko-share` | Library | Peer-to-peer encrypted file sharing built on iroh |
 | `risuko-core` | Library | Shared non-UI application core used by desktop and Android: engine lifecycle, config, i18n, keychain vault, log inspection, health checks, cloud sync, P2P share orchestration, parsers, runtime policies, and engine trait implementations |
@@ -56,7 +57,7 @@ The project is organized as a Cargo workspace under `crates/` with thirteen crat
 | `risuko-napi` | cdylib | Native Node.js bindings |
 | `risuko` (root) | Binary | Unified desktop entry point (`crates/src/main.rs`) that dispatches CLI subcommands or launches `risuko_desktop::run` |
 
-`risuko-engine` builds on `risuko-bt`, `risuko-ed2k`, `risuko-http` and `risuko-util`. `risuko-core` builds on `risuko-engine`, `risuko-cookies` and `risuko-share`; `risuko-desktop` and `risuko-mobile` build on `risuko-core`; and `risuko-cli` and `risuko-napi` build directly on `risuko-engine`.
+`risuko-engine` builds on `risuko-bt`, `risuko-ed2k`, `risuko-slsk`, `risuko-http` and `risuko-util`. `risuko-core` builds on `risuko-engine`, `risuko-cookies` and `risuko-share`; `risuko-desktop` and `risuko-mobile` build on `risuko-core`; and `risuko-cli` and `risuko-napi` build directly on `risuko-engine`.
 
 ```toml
 [workspace]
@@ -64,6 +65,7 @@ members = [
   "risuko-engine",
   "risuko-bt",
   "risuko-ed2k",
+  "risuko-slsk",
   "risuko-util",
   "risuko-core",
   "risuko-desktop",
@@ -80,7 +82,7 @@ members = [
 
 ### Trait-Based Decoupling
 
-The engine uses three traits to abstract away runtime-specific behavior. The shared application core (`risuko-core`) implements them for both the GPUI desktop app and the Android app (`AppConfigDir`, `CoreEventSink`, and `AppStorage`). The standalone CLI and the Node.js bindings skip the traits and run the engine through `StandaloneEngine` (`risuko-engine/src/standalone.rs`), so the same engine code runs inside the desktop app, on Android, as a standalone CLI, or embedded in Node.js.
+The engine uses two traits to abstract away runtime-specific behavior: `EventSink` for events and `StorageBackend` for stored data. The shared application core (`risuko-core`) implements them for both the GPUI desktop app and the Android app (`Policies` and `AppStorage`). The standalone CLI and the Node.js bindings skip the traits and run the engine through `StandaloneEngine` (`risuko-engine/src/standalone.rs`), so the same engine code runs inside the desktop app, on Android, as a standalone CLI, or embedded in Node.js.
 
 See [Trait System](/docs/architecture/traits) for details.
 
@@ -96,7 +98,7 @@ The CLI communicates with the engine via JSON-RPC over HTTP. This means:
 
 ### Global Singleton for NAPI
 
-The Node.js bindings use a global `LazyLock<Mutex<Option<NapiEngine>>>` singleton. This ensures only one engine instance exists per process, which matches the `startEngine`/`stopEngine` lifecycle API.
+The Node.js bindings keep the engine in one global static (a `Mutex<Option<…>>`). This ensures only one engine instance exists per process, which matches the `startEngine`/`stopEngine` lifecycle API.
 
 ### Platform-Specific npm Packages
 

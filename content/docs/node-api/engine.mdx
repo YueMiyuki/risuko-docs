@@ -61,7 +61,7 @@ The Node binding starts the engine without the desktop app's retry and completio
 </Callout>
 
 <Callout type="info">
-Clients of the embedded RPC server can only save inside the download folder, its subfolders and the category and routing folders, and can't name local cookie, netrc or SSH key files, unless `rpc-allow-any-dir` is `true` (set it in `system.json` or with `changeGlobalOption`; RPC clients can't change it). Calls made through this package are not restricted.
+Clients of the embedded RPC server can only save inside the download folder, its subfolders, the Soulseek download folder, and the category and routing folders, and can't name local cookie, netrc or SSH key files, unless `rpc-allow-any-dir` is `true` (set it in `system.json` or with `changeGlobalOption`; RPC clients can't change it). Calls made through this package are not restricted.
 </Callout>
 
 ## stopEngine
@@ -92,7 +92,7 @@ function saveSession(): Promise<void>;
 
 ### purgeDownloadResult
 
-Remove all completed, errored, and removed download results from memory. Completed files stay on disk; partial data left by stopped HLS and eD2K tasks (segment folders, partial files) is deleted.
+Remove all completed, errored, and removed download results from memory. Completed files stay on disk; partial data left by stopped HLS, eD2K, ADC, Gnutella, G2, and Soulseek tasks (segment folders, partial files) is deleted.
 
 ```ts
 function purgeDownloadResult(): Promise<void>;
@@ -100,7 +100,7 @@ function purgeDownloadResult(): Promise<void>;
 
 ### removeDownloadResult
 
-Remove a specific download result by GID. Rejects if the GID is unknown or the download is not stopped. Completed files stay on disk; partial data left by a stopped HLS or eD2K task is deleted.
+Remove a specific download result by GID. Rejects if the GID is unknown or the download is not stopped. Completed files stay on disk; partial data left by a stopped HLS, eD2K, ADC, Gnutella, G2, or Soulseek task is deleted.
 
 ```ts
 function removeDownloadResult(gid: string): Promise<void>;

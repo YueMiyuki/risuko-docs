@@ -1,13 +1,13 @@
 ---
 title: Error Codes
-description: "Every Risuko error code by range: general, network, HTTP and file system errors, plus protocol errors for BitTorrent, ED2K, HLS, FTP, Usenet and yt-dlp."
+description: "Every Risuko error code by range: general, network, HTTP and file system errors, plus protocol errors for BitTorrent, ED2K, HLS, FTP, Usenet, yt-dlp and Soulseek."
 ---
 
 Risuko uses numeric error codes to identify download failures. Each error code belongs to a category based on its numeric range.
 
-When a download fails, the error code and a human-readable message are stored on the task and displayed in the UI. In the task's JSON representation they appear as `errorCode` (the code as a string, e.g. `"315"`) and `errorMessage`; both are omitted when the task has no error and cleared when it restarts.
+When a download fails, the error code and a human-readable message are stored on the task and displayed in the UI. In the task's JSON representation they appear as `errorCode` (the code as a string, e.g. `"315"`) and `errorMessage`; both are omitted when the task has no error and cleared when it restarts. In the desktop app, **What does this mean?** opens the code on this page.
 
-Codes are assigned by pattern-matching the failure message text; network patterns are checked before HTTP ones, so a message such as "504 Gateway Timeout" is classified as 203, not 305. Words inside URLs are ignored, and yt-dlp (media) tasks use their own 54x patterns instead of the HTTP ones, apart from 404. Messages that match no pattern fall back to code 100. Two codes are set directly instead of by matching: 900, when the BitTorrent engine is unavailable, and 206, when a change to the P2P proxy could not be applied to running tasks.
+Codes are assigned by pattern-matching the failure message text; network patterns are checked before HTTP ones, so a message such as "504 Gateway Timeout" is classified as 203, not 305. Words inside URLs are ignored, and yt-dlp (media) tasks use their own 54x patterns instead of the HTTP ones, apart from 404. Soulseek tasks use only the 57x patterns and some of the connection (201 to 203) and file system (400, 401) ones. Messages that match no pattern fall back to code 100. Two codes are set directly instead of by matching: 900, when the BitTorrent engine is unavailable, and 206, when a change to the P2P proxy could not be applied to running tasks.
 
 ## Error Code Ranges
 
@@ -114,7 +114,7 @@ Codes are assigned by pattern-matching the failure message text; network pattern
 
 | Code | Name | Description |
 |------|------|-------------|
-| <span id="540" />540 | yt-dlp Not Found | The `yt-dlp` binary could not be located on `PATH`. Install `yt-dlp` to enable media downloads. |
+| <span id="540" />540 | yt-dlp or ffmpeg Not Found | The `yt-dlp` binary could not be located on `PATH`, or an HLS stream has its sound in a separate track and `ffmpeg`, which joins the two, is not on `PATH`. Install the missing program. |
 | <span id="541" />541 | Authentication Required | The video requires login (sign-in, members-only, or age-restricted). Provide cookies via the `cookies` file option or a `cookie` header. |
 | <span id="542" />542 | Format Unavailable | The format selector in `media-format` (aliases `youtube-format`, `yt-format`) did not match any of the formats yt-dlp returned. |
 
@@ -123,6 +123,14 @@ Codes are assigned by pattern-matching the failure message text; network pattern
 | Code | Name | Description |
 |------|------|-------------|
 | <span id="560" />560 | Banned by Hub | The hub banned Risuko for good, or asked it to stay away for more than 10 minutes. |
+
+### Soulseek
+
+| Code | Name | Description |
+|------|------|-------------|
+| <span id="570" />570 | Soulseek Disabled | Soulseek is turned off (turn on **Use Soulseek** in **Settings > P2P > Soulseek**), or the task has a proxy of its own, which Soulseek cannot use. |
+| <span id="571" />571 | Soulseek Login Failed | The server rejected the login, or the username or password is missing. |
+| <span id="572" />572 | Soulseek File Refused | The user does not share the file, or keeps failing the upload. |
 
 ## Internal Errors (9xx)
 
@@ -143,15 +151,15 @@ Codes are assigned by pattern-matching the failure message text; network pattern
 
 ### Auto-retry
 
-With auto-retry on, an errored task is retried up to `auto-retry-max-attempts` times (default `5`; `0` means unlimited, capped at `1000`). Codes that a retry cannot fix are never retried: 300, 301, 302, 315, 400, 401, 502, 504, 505, 530, 531, 533, 534, 540, 541, 542, 550, 551, 552, 553, 554 and 560. A task that fails with 315 opens the Cloudflare dialog in the desktop app instead. A headless engine started from the command line applies the same retry rules.
+With auto-retry on, an errored task is retried up to `auto-retry-max-attempts` times (default `5`; `0` means unlimited, capped at `1000`). Codes that a retry cannot fix are never retried: 300, 301, 302, 315, 400, 401, 502, 504, 505, 530, 531, 533, 534, 540, 541, 542, 550, 551, 552, 553, 554, 560, 570, 571 and 572. A task that fails with 315 opens the Cloudflare dialog in the desktop app instead. A headless engine started from the command line applies the same retry rules.
 
 ### Usenet Errors
 
-- **550**: Open **Preferences > Usenet**, confirm the provider host, port, security mode, and authentication details, then use **Test**. Credentials are stored in the local OS keychain and are not synchronized.
+- **550**: Open **Settings > Usenet**, confirm the provider host, port, security mode, and authentication details, then use **Test**. Credentials are stored in the local OS keychain and are not synchronized.
 - **551**: The provider does not have at least one article. Add another enabled provider with better retention or completion, then retry the task.
 - **552** and **553**: Risuko stopped before unsafe archive processing could continue. Review the archive and lower or correct the input; there is no unsafe-archive override.
 - **554**: Compare the required and available PAR2 recovery blocks in the error. If 184 blocks are needed and 62 are available, the set is short by 122 blocks. This is not an HTTP, TLS, or password error. Keep the partial files, add a provider with better completion or obtain a complete NZB/parity set, then retry.
 
 ### Viewing Logs
 
-For detailed error information, check the application log files. The log directory is shown under **Preferences > Advanced > App log path**. New files are rotated daily and named `risuko.YYYY-MM-DD.log`; older installations may still contain readable legacy files named `risuko.log.YYYY-MM-DD`. URLs in info and warn lines are reduced to scheme, host, port and path: user info, query strings and fragments are removed, and magnet links are reduced to the info-hash and a tracker count. Debug logs can contain full URLs.
+For detailed error information, check the application log files. Open the log folder with the button beside **Log folder** in **Settings > Advanced > Developer** (desktop), or read the files on the **Logs** tab of the **Health** page (on Android, under **Settings > Diagnostics & logs**). New files are rotated daily and named `risuko.YYYY-MM-DD.log`; older installations may still contain readable legacy files named `risuko.log.YYYY-MM-DD`. URLs in info and warn lines are reduced to scheme, host, port and path: user info, query strings and fragments are removed, and magnet links are reduced to the info-hash and a tracker count. Debug logs can contain full URLs.

@@ -11,9 +11,9 @@ Download a file from a URL, magnet link, or local `.torrent` file.
 risuko download <url>... [options]
 ```
 
-If no running engine is detected, a temporary headless instance is started automatically and stopped when the download finishes. Like `serve`, it retries failed downloads and runs the completion script according to `user.json` (see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts)).
+If no running engine is detected, a temporary headless instance is started automatically and stopped when the download finishes; if other commands have added downloads to it meanwhile, it waits for those to finish downloading first (Ctrl+C ends that wait). It runs the completion script according to `user.json` (see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts)). `download` fails at the first error and does not wait for `auto-retry`.
 
-The command waits until the task ends. It exits 0 on completion, or 1 with `Download failed: <message>` or `Download was removed`. A yt-dlp video that finishes with parts missing still counts as complete; the command then prints `Some parts are missing: the server did not send them` under the summary. A torrent stays active while it seeds, so the command blocks until its seeding goal is met. Seeding is off unless you pass `--seed-ratio` or `--seed-time`, or the `enable-seeding` setting is on; with `enable-seeding` and `keep-seeding` both on and neither flag, it seeds until stopped. With `--json` it prints one JSON status object per line, once a second, instead of a progress bar. Ctrl+C (or `SIGTERM` on Unix) stops the command with exit status 1: a temporary engine saves its session first, while a running engine keeps the task.
+The command waits until the task ends. It exits 0 on completion, or 1 with `Download failed: <message>` or `Download was removed`. A yt-dlp video that finishes with parts missing still counts as complete; the command then prints `Some parts are missing: the server did not send them` under the summary. A torrent stays active while it seeds, so the command blocks until its seeding goal is met. Seeding is off unless you pass `--seed-ratio` or `--seed-time`, or the `enable-seeding` setting is on; with `enable-seeding` and `keep-seeding` both on and neither flag, it seeds until stopped. With `--json` it prints one JSON status object per line, once a second and on each change of status, instead of a progress bar. The progress bar is shown only when the output is a terminal. An HLS stream with a separate sound track needs `ffmpeg` on the `PATH`; without it the download fails. Ctrl+C (or `SIGTERM` on Unix) stops the command with exit status 1: a temporary engine saves its session first, while a running engine keeps the task.
 
 ### Arguments
 
@@ -46,7 +46,7 @@ The command waits until the task ends. It exits 0 on completion, or 1 with `Down
 `--doh-url` and `--doh-bootstrap` change the engine's DoH settings over RPC while the command runs and restore the previous values when it ends. DoH is engine-wide, so other downloads running in the same engine use it for that time too. `--doh-url` without `--doh-bootstrap` clears the bootstrap addresses, and `--doh-bootstrap` on its own only sets them without turning DoH on. Changing `doh-*` over RPC requires a non-empty `rpc-secret` on the engine (and unless `rpc-allow-any-dir` is enabled, `doh-url` must be a public `https://` endpoint and `doh-bootstrap` entries must be public IP addresses). To keep DoH on, set `doh-enable`, `doh-url` and `doh-bootstrap` with [`config set`](#config-set).
 
 <Callout type="warn">
-An engine that is already running (the desktop app or `risuko serve`) treats the CLI like any other RPC client. `--dir` has to be inside the engine's download folder, one of its category folders or a task-routing folder, and `--out` must stay a plain filename inside the save folder (no path separators, `..` steps, or absolute paths). Otherwise the engine refuses the task with an error such as `Saving to <dir> is not allowed for RPC clients`. To lift the rule, turn on **Let RPC clients use any local path** in the app's advanced settings, or set `rpc-allow-any-dir` to `true` in the engine's `system.json` and restart it; the setting cannot be changed over RPC. The temporary engine that `download` starts for itself sets its global `dir` to `--dir` (so `--dir` is unrestricted), while `--out` is still checked as a plain filename unless `rpc-allow-any-dir` is enabled in `system.json`.
+An engine that is already running (the desktop app or `risuko serve`) treats the CLI like any other RPC client. `--dir` has to be inside the engine's download folder, one of its category folders, a task-routing folder or the Soulseek download folder, and `--out` must stay a plain filename inside the save folder (no path separators, `..` steps, or absolute paths). Otherwise the engine refuses the task with an error such as `Saving to <dir> is not allowed for RPC clients`. To lift the rule, turn on **Let RPC clients use any local path** in **Settings > Advanced** in the app, or set `rpc-allow-any-dir` to `true` in the engine's `system.json` and restart it; the setting cannot be changed over RPC. The temporary engine that `download` starts for itself sets its global `dir` to `--dir` (so `--dir` is unrestricted), while `--out` is still checked as a plain filename unless `rpc-allow-any-dir` is enabled in `system.json`.
 </Callout>
 
 ### Examples
@@ -105,7 +105,7 @@ e5f6a7b8c9d0e1f2   waiting    archlinux-2024.04.01-x86_...        0.0%          
 c9d0e1f2a1b2c3d4   complete   node-v22.0.0.tar.gz               100.0%            -    89.4 MB
 ```
 
-The table lists every active, waiting and stopped task (the waiting and stopped lists are fetched 100 at a time until none are left), or prints `No downloads.` when there are none.
+The table lists every active, waiting and stopped task (the waiting and stopped lists are fetched 100 at a time until none are left), or prints `No downloads.` when there are none. A torrent is listed under its own name, not its first file's.
 
 With `--gid`, shows the GID, name, status, size, completed size, download and upload speed of a single task, plus its error message if it failed and a `Warning:` line if parts of a yt-dlp video are missing.
 
@@ -237,7 +237,7 @@ Each key is written to the file the engine reads it from, and the command prints
 
 | File | Keys |
 |------|------|
-| `system.json` | Engine settings such as `dir`, `max-concurrent-downloads`, `split`, `seed-ratio`, the speed limits, `bt-*`, `ed2k-*`, `pbh-*`, `doh-enable`, `doh-url`, `doh-bootstrap`, `doh-fallback`, `rpc-secret` and `rpc-allow-any-dir` |
+| `system.json` | Engine settings such as `dir`, `max-concurrent-downloads`, `split`, `seed-ratio`, the speed limits, `bt-*`, `ed2k-*`, `slsk-*`, `pbh-*`, `doh-enable`, `doh-url`, `doh-bootstrap`, `doh-fallback`, `rpc-secret` and `rpc-allow-any-dir` |
 | `user.json` | Preferences and server options such as `rpc-host`, `keep-seeding`, `auto-retry`, `completion-script-*`, `proxy`, `task-routing-rules` and `engine-overrides` |
 
 A key that is in neither group is not a known setting: it is stored in `user.json` after a note on stderr (`'<key>' is not a known setting; stored in user.json`), and the engine ignores it there. Engine options that have no setting of their own can still be passed through the user-scope `engine-overrides` object (see [Configuration](/docs/configuration#user-config)); setting it replaces the whole object.
@@ -264,7 +264,7 @@ Start the engine in headless mode (RPC server only, no GUI).
 risuko serve [--rpc-port PORT] [--verbose]
 ```
 
-The engine binds to the `rpc-host` address (default `127.0.0.1`) and runs until it is interrupted (`Ctrl+C`), receives `SIGTERM` (Unix), or gets a `shutdown` command; it saves its session before exiting, and a second signal exits immediately. It retries failed downloads and runs the completion script according to the `auto-retry*` and `completion-script-*` keys in `user.json`; see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts).
+The engine binds to the `rpc-host` address (default `127.0.0.1`) and runs until it is interrupted (`Ctrl+C`), receives `SIGTERM` (Unix), or gets a `shutdown` command; it saves its session before exiting, and a second signal exits immediately. It retries failed downloads and runs the completion script according to the `auto-retry*` and `completion-script-*` keys in `user.json`; see [Headless Server](/docs/guides/headless-server#auto-retry-and-completion-scripts). With Soulseek sharing on, it also signs in to Soulseek at start (see [Soulseek sharing](/docs/guides/headless-server#soulseek-sharing)).
 
 | Option | Short | Default | Description |
 |--------|-------|---------|-------------|
@@ -293,7 +293,7 @@ Create a `.torrent` file from a file or folder.
 risuko create-torrent <path> [options]
 ```
 
-The data is hashed on this machine and the torrent is written to the current directory as `<name>.torrent`, unless `--output` says otherwise. It does not talk to an engine unless you pass `--seed`. The desktop app has the same feature in its Create Torrent dialog (see [Creating Torrents](/docs/guides/torrent#creating-torrents)); torrent creation is local to the CLI and the app and is not a JSON-RPC method.
+The data is hashed on this machine and the torrent is written to the current directory as `<name>.torrent`, unless `--output` says otherwise. It does not talk to an engine unless you pass `--seed`. The desktop app has the same feature in its Create torrent dialog (see [Creating Torrents](/docs/guides/torrent#creating-torrents)); torrent creation is local to the CLI and the app and is not a JSON-RPC method.
 
 A folder is walked recursively. Symbolic links are skipped, and so are `.DS_Store`, `Thumbs.db`, `desktop.ini`, `.risuko-parts` entries, and the output file itself. The command fails with `there are no files to add` when nothing is left (or total file size is 0 bytes), and with `<path> already exists; pass --force to overwrite it` when the output file exists.
 
@@ -320,7 +320,7 @@ Without `--piece-size`, the piece size is the smallest power of two that gives 1
 
 ### Output
 
-Progress (`Hashing 42.0%  ...`) goes to stderr unless `--json` is set. The summary lists the file count, total size, piece size, the v1 and v2 info hashes the format has, and the magnet link. Ctrl+C while hashing stops the command with `Interrupted`.
+Progress (`Hashing 42.0%  ...`) goes to stderr when it is a terminal, unless `--json` is set. The summary lists the file count, total size, piece size, the v1 and v2 info hashes the format has, and the magnet link. Ctrl+C while hashing stops the command with `Interrupted`.
 
 With `--json`, stdout is one object with `torrent` (the output path), `name`, `infoHash`, `infoHashV2`, `pieceLength`, `totalLength`, `files`, `magnet` and `gid`. `infoHash` and `infoHashV2` are `null` when the format has no such hash, and `gid` is `null` unless `--seed` added a task.
 

@@ -5,29 +5,29 @@ description: "Send files between your devices with Risuko Share: direct, end-to-
 
 Risuko Share sends a file straight from one of your devices to another. It is built on [iroh](https://iroh.computer), and the transfer is peer-to-peer and end-to-end encrypted: the file goes directly between the two devices and is never uploaded to Risuko's servers.
 
-Share is in the desktop app's sidebar above Health, and in the Android app's bottom navigation bar.
+Share is in the desktop app's sidebar above Soulseek, and in the Android app's bottom navigation bar (a side rail on wide screens). It has a **Send** and a **Receive** tab.
 
 ## Requirements
 
 Share needs a Risuko account. The account is optional for everything else in Risuko and is only used for cloud sync and Share.
 
-You can sign in with your email address (Risuko sends a one-time code) or with GitHub. Risuko never asks for or stores a password, and a sign-in lasts about 30 days.
+You can sign in with your email address (Risuko sends a sign-in link and a one-time code) or with GitHub. Risuko never asks for or stores a password, and a sign-in lasts about 30 days.
 
 ## How a transfer connects
 
-1. The sending device registers a short-lived **rendezvous record** with Risuko's server: a connection ticket, and the names and sizes of the files. The server returns a **device code** and a share link, and the app also shows the link as a QR code.
-2. The receiving device enters the device code, opens the share link, or on Android scans the QR code. It looks up the ticket and connects to the sender directly.
+1. On the **Send** tab, choose what to send with **Add files** or **Add folder**. The desktop app also takes files dropped on the page, starts when you click **Generate code**, and sends one share at a time. The Android app starts as soon as you have picked. The sending device registers a short-lived **rendezvous record** with Risuko's server: a connection ticket, and the names and sizes of the files. The server returns a **device code** and a share link, and the app also shows the link as a QR code.
+2. The receiving device enters the device code on the **Receive** tab and clicks **Look up**, opens the share link, or on Android scans the QR code. It looks up the ticket and connects to the sender directly.
 3. The file streams between the devices, end-to-end encrypted. The sender has to keep Risuko open until the transfer ends.
 
 Rendezvous records stop working two minutes after another account first looks them up, and expire after about an hour.
 
 When the two devices can't connect directly, the encrypted transfer falls back through public relay servers run by n0, the team behind iroh. Relays only carry encrypted bytes and cannot read your files. The Transfers list shows each transfer's path badge: **P2P** (direct), **Relay** (relayed), or **Mixed**.
 
-On Android, a file that the picker returns as a `content://` URI is first copied into the app's cache before it is sent (up to 2 GiB per file). If a selected file cannot be opened, Risuko shows a toast notice (`Some selected files could not be opened`); folders that cannot map to primary local storage cannot be shared directly.
+On Android, a file that the picker returns as a `content://` URI is first copied into the app's cache before it is sent (up to 2 GiB per file). If a selected file cannot be opened, Risuko shows a toast notice (**Couldn't open some of the files**, with the count); a folder that Android gives no path for cannot be shared, so pick one in the internal storage.
 
 ## Receiving files
 
-The receiver picks the destination folder when starting the transfer.
+The receiver picks the destination folder under **Incoming files** (it starts as the download folder), then clicks **Receive**.
 
 - A shared folder keeps its structure. A file that already exists is never overwritten; Risuko saves the new one as `name (1).ext`, `name (2).ext`, and so on.
 - File names come from the sender, so Risuko cleans them before writing. `.` and `..` parts are dropped; control characters, invisible formatting characters (zero-width and right-to-left override characters, for example), and `: < > | ? * "` are replaced with `_`; and Windows reserved device names get a `_` prefix.

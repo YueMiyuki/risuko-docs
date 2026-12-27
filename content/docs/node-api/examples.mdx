@@ -75,7 +75,7 @@ Embed Risuko in an Electron app:
 
 ```js
 // main.js (Electron main process)
-import { app, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain } from "electron";
 import risuko from "@risuko/risuko-js";
 
 const { startEngine, addUri, tellStatus, onEvent, stopEngine } = risuko;
@@ -86,9 +86,11 @@ app.whenReady().then(async () => {
     rpcPort: 16800,
   });
 
-  // Forward events to renderer
+  // Forward events to every open window
   await onEvent((event, gid) => {
-    mainWindow.webContents.send("risuko-event", { event, gid });
+    for (const window of BrowserWindow.getAllWindows()) {
+      window.webContents.send("risuko-event", { event, gid });
+    }
   });
 });
 
@@ -101,8 +103,14 @@ ipcMain.handle("risuko:status", async (_, gid) => {
   return await tellStatus(gid);
 });
 
-app.on("before-quit", async () => {
+// Electron does not wait for async handlers, so stop the engine first and quit again
+let isStopped = false;
+app.on("before-quit", async (event) => {
+  if (isStopped) return;
+  event.preventDefault();
   await stopEngine();
+  isStopped = true;
+  app.quit();
 });
 ```
 

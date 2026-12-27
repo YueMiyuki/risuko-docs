@@ -9,8 +9,8 @@ fetches, assembles, and verifies the files.
 
 ## Import an NZB
 
-In the desktop or Android app, open **Add Task** and select one or more `.nzb`
-files. Risuko creates one task per file. A title in the NZB metadata becomes the
+In the desktop or Android app, open **New task** and add one or more `.nzb`
+files (**Add files…** on desktop, the **Torrent / NZB** button on Android). Risuko creates one task per file. A title in the NZB metadata becomes the
 task name; when the NZB has no title, Risuko uses the first file name.
 
 The app also accepts an HTTP(S) URL whose path ends in `.nzb`. Risuko fetches
@@ -22,7 +22,7 @@ release title and then names the file after a dash, Risuko uses the file name.
 
 <Callout type="info">
 Configure at least one enabled provider profile before starting an NZB task.
-The normal queue, task priority, pause, resume, cancel, bandwidth, and
+The normal queue, queue order, pause, resume, cancel, bandwidth, and
 concurrency controls apply to Usenet tasks too.
 </Callout>
 
@@ -32,7 +32,7 @@ volumes only when verification finds damage, and only as many as the repair
 needs. Volumes count toward the task size once they are requested.
 
 Article downloads follow the HTTP proxy profile (`all-proxy`) when the
-**Download** scope is enabled. See the [Proxy Support guide](/docs/guides/proxy).
+**Downloads** scope is enabled. See the [Proxy Support guide](/docs/guides/proxy).
 
 ### JSON-RPC
 
@@ -59,21 +59,22 @@ curl -X POST http://127.0.0.1:16800/jsonrpc \
 ```
 
 The method returns a GID. It does not accept a URL or credentials. Configure
-provider credentials in the app's Provider Profiles editor so Risuko can keep
+provider credentials under **Settings > Usenet** in the app so Risuko can keep
 them in the operating system keychain.
 
-Unless **Let RPC clients use any local path** is on (**Preferences > Advanced > RPC**),
+Unless **Let RPC clients use any local path** is on (**Settings > Advanced > RPC**),
 `dir` has to be inside the download folders, and `out` cannot be an absolute path
 or contain `..`; otherwise the call is refused. The switch cannot be turned on
 over RPC.
 
 ## Provider Profiles
 
-Open **Preferences > Usenet** in the desktop app to add, edit, test, enable or
-disable, and remove profiles. (On Android, **Settings > Usenet** exposes archive
-safety limits and a provider connectivity tester; profiles can be synced from
-desktop or edited in `user.json`.) A new desktop profile starts enabled, with
-implicit TLS on port `563` and priority `0`. The profile form has these fields:
+Open **Settings > Usenet** in the desktop app to add, edit, test, enable or
+disable, and remove providers. (On Android, **Settings > Usenet** has **Test
+NNTP provider**, the clean-up mode, the article timeout and the archive limits;
+profiles can be synced from desktop or edited in `user.json`.) A new desktop
+profile starts enabled, with implicit TLS on port `563` and priority `0`. A
+profile has these settings (**Enabled** is the switch in the provider list):
 
 | Field | Description |
 |-------|-------------|
@@ -83,14 +84,14 @@ implicit TLS on port `563` and priority `0`. The profile form has these fields:
 | Authentication | `Username and password` or `Anonymous`. When editing a profile, leave both fields blank to keep the saved credentials |
 | Enabled | Disabled profiles stay in settings but are not used |
 | Priority | `0`–`999`; lower numbers are tried first and equal priorities share work |
-| Maximum connections | Per-profile connection cap (`1`–`128`; defaults to `4` when added in desktop Preferences). Articles are fetched over several connections to the provider in parallel, up to this cap, and each connection pipelines up to 3 article requests. If the provider refuses further connections, as a plan with a lower limit does, the download goes on over the ones already open. A missing article fails only that article |
+| Connections | Per-profile connection cap (`1`–`128`; defaults to `4` when added in the desktop app). Articles are fetched over several connections to the provider in parallel, up to this cap, and each connection pipelines up to 3 article requests. If the provider refuses further connections, as a plan with a lower limit does, the download goes on over the ones already open. A missing article fails only that article |
 
 Risuko validates TLS certificates and hostnames against the bundled Mozilla
 root certificates plus the certificates your operating system trusts. STARTTLS
 begins as a plain NNTP connection, issues `STARTTLS`, and then performs the
 certificate-validated TLS handshake. Plain NNTP requires `allowPlain: true` in
-the profile, which desktop Preferences sets when you select **Plain NNTP** and
-tick the opt-in checkbox; plain connections do not protect credentials or
+the profile, which the desktop app sets when you select **Plain NNTP** and tick
+**Allow unencrypted NNTP for this provider**; plain connections do not protect credentials or
 article data.
 
 When several profiles are enabled, Risuko keeps the priority order and retries
@@ -102,12 +103,12 @@ article-level problem, so it does not mark the whole provider unhealthy. Other
 temporary failures place a provider in a short health cooldown before retrying
 it. Before Risuko reports an article as missing, it also asks any provider that
 is in a cooldown, so a backup provider that briefly failed is still used to
-fill gaps. The profile **Test** action checks the connection and server
+fill gaps. **Test** on a provider checks the connection and server
 capabilities using the same connection cap as downloads.
 
 Removing a profile also removes its saved credentials from the local keychain.
-Existing tasks keep their profile reference, but they cannot run until that
-profile is restored or the task is changed to another available profile.
+A task added with `usenet-profile-id` keeps that reference and cannot run until
+that profile is restored.
 
 ## Download Stages and Resume
 
@@ -125,9 +126,8 @@ file even when some source articles were unavailable, so the task reaches 100
 percent only after the repaired outputs have been verified.
 
 A download that finishes with a caveat carries a `usenetWarning` code in its
-engine/RPC status (`par2-unverified` or `cleanup-incomplete`). The desktop app
-shows it as a warning in the task details; the Android app does not. The
-sections below say when each code appears.
+engine/RPC status (`par2-unverified` or `cleanup-incomplete`). Both apps show
+it as a warning on the task. The sections below say when each code appears.
 
 Before a file is extended to the size its post declares, Risuko checks the free
 space of the destination and fails the task with
@@ -155,8 +155,8 @@ recovery blocks, the numbers in the error below are totals across those sets.
 
 PAR2 needs every file name in the post to be unique, ignoring case. When two
 names collide and every file arrived complete, the download still finishes with
-the `par2-unverified` warning ("the PAR2 check was skipped because some file
-names in this post are identical"), and the PAR2 files are not cleaned up. When a
+the `par2-unverified` warning ("The PAR2 check was skipped because some files
+in this post have the same name"), and the PAR2 files are not cleaned up. When a
 file needs repair, the task fails because PAR2 cannot run.
 
 Error `554` means that the PAR2 set cannot recover the missing data. For example:
@@ -165,7 +165,8 @@ Error `554` means that the PAR2 set cannot recover the missing data. For example
 PAR2 recovery is insufficient: need 184 blocks, have 62
 ```
 
-That set is short by 122 recovery blocks. The message is not an HTTP status and
+The desktop app shows it as "Not enough PAR2 data: 184 blocks are needed, 62 are
+there." That set is short by 122 recovery blocks. The message is not an HTTP status and
 does not indicate a TLS or password problem. Add a provider with better article
 retention or completion, obtain a complete NZB with more parity, and retry the
 same task. If the task reports that partials were retained, keep the existing
@@ -205,20 +206,20 @@ active-time limit.
 
 | Limit | Desktop | Android |
 |-------|---------|---------|
-| Entries | 500,000 | 100,000 |
-| Total expanded data | 2 TiB | 256 GiB |
-| One entry | 512 GiB | 64 GiB |
+| Maximum entries | 500,000 | 100,000 |
+| Total expanded size | 2 TiB | 256 GiB |
+| Single-entry size | 512 GiB | 64 GiB |
 | Compression ratio | 1000:1 | 1000:1 |
 | Free-space reserve | 10 GiB | 2 GiB |
 | Active processing time | 6 hours | 2 hours |
 
-Global limits can be edited under **Preferences > Usenet > Archive safety** on
-desktop and **Settings > Usenet > Archive safety** on Android. A per-task
+Global limits can be edited under **Settings > Usenet > Archive limits** (on
+desktop, click **Customize limits**). A per-task
 `usenet-archive-limits` object can override selected values through
 `risuko.addNzb`. Overrides are bounded to a finite four-times range of the
 platform default; there is no unlimited override or unsafe-archive bypass.
 
-The current Add Task form uses the global archive policy. It does not expose
+The current **New task** dialog uses the global archive policy. It does not expose
 per-task Usenet archive controls yet.
 
 <Callout type="warn">
@@ -239,8 +240,9 @@ these global or per-task modes:
 | `delete-par2` | Delete PAR2 files; keep archive volumes |
 
 The retired aliases `delete-par2-and-volumes` and `delete-par2-and-archives`
-are treated as `delete-par2`. Set the global mode on desktop under
-**Preferences > Usenet > Successful cleanup**. Risuko never deletes the task
+are treated as `delete-par2`. Set the global mode under **Settings > Usenet >
+Clean-up**, in **After a verified download**: **Keep everything** or **Delete
+PAR2 files**. Risuko never deletes the task
 manifest or resume sidecars as part of cleanup. On a read-only destination, a
 cleanup failure does not turn an otherwise verified download into a retryable
 transfer failure; the task finishes with the `cleanup-incomplete` warning
@@ -266,5 +268,5 @@ adjusted.
 ## Scope
 
 This feature downloads NZBs that you provide. It does not browse newsgroups,
-search Usenet, poll RSS for NZBs, control SABnzbd or NZBGet, invoke external
+search Usenet, control SABnzbd or NZBGet, invoke external
 extraction binaries, or provide an unsafe-archive override.

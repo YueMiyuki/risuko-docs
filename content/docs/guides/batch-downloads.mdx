@@ -5,7 +5,7 @@ description: "Download many files at once with Risuko: per-URL renames, mirrors 
 
 ## Per-URL Rename Directive
 
-In the desktop app's **Add Task** dialog, put `Rename: <filename>`,
+In the desktop app's **New task** dialog, put `Rename: <filename>`,
 `rename=<filename>`, or `out=<filename>` on the **separate line immediately
 following** a URL to override the output filename for just that link:
 
@@ -18,18 +18,21 @@ https://example.com/another.zip
 ```
 
 - The directive is matched case-insensitively at the start of its own line and
-  applies to the preceding link (it is not parsed at the end of a URL line).
+  applies to the preceding link. `rename:` (only this form) is also read at the
+  end of a link's line.
 - Filenames may contain spaces, but unsafe names are rejected and ignored:
   path separators (`/`, `\`), colons (`:`), control characters, dots-only names
   (`. `, `..`, `...`), trailing `.` or space on Windows, and Windows reserved
   device names (`CON`, `NUL`, `PRN`, etc.).
+- A pasted link is listed at once, so paste the link and its directive line
+  together.
 - A per-URL rename always wins over the form-level **File name** field
   (which still supports the index expansion rule, e.g. `file-(01+1).zip`).
-- On a magnet link in the desktop **Add Task** dialog, a per-URL rename or the
-  form-level **File name** field sets the name that
+- On a magnet link in the desktop **New task** dialog, a per-URL rename or the
+  **File name** field in the link's **Details** sets the name that
   [task routing](/docs/guides/task-routing) matches (downloaded files still keep
-  the names from the torrent metadata). When a single `.torrent` file is queued,
-  the form-level **File name** field also applies to single-file torrents.
+  the names from the torrent metadata). The **File name** field in the
+  **Details** of a `.torrent` file applies to single-file torrents.
 
 For `thunder://` links and `curl ...` paste-as-task entries, multi-line `curl`
 commands are joined first and `thunder://` links are decoded per line; placing
@@ -38,19 +41,24 @@ filename.
 
 ## Mirrors Of One File
 
-The **Links** tab of the Add Task dialog makes one task per line. To download one
-file from several servers, use one of these instead:
+The **New task** dialog makes one task per link. To download one file from
+several servers, use one of these instead:
 
-- The **Mirrors** tab. Paste one `http(s)` URL per line (or whitespace-separated)
-  and they all become a single task, named by the **File name** field when you
-  set one. Duplicate URLs are dropped (scheme and host are compared
-  case-insensitively while path and query remain case-sensitive for valid URLs).
-  Any URL that is not `http://` or `https://`, or whose path ends in `.m3u8`,
-  `.m3u`, or `.nzb`, is rejected and nothing is added until it is removed.
-- The mirror box on a queued link. Expand a link on the **Links** tab and add
-  mirror URLs ("Mirror URL (same file, another server)"). The card then shows
-  "N sources". A mirror must be a plain `http(s)` file URL (not `.m3u8`, `.m3u`,
-  or `.nzb`) and differ from the link itself and from the mirrors already added.
+- The **These links are one file (mirrors)** checkbox. It appears when two or
+  more links are listed, none of them a magnet link or a file, and at least two
+  are plain `http(s)` file links. All the links become a single task, named by
+  the **File name** field when you set one. If one of them is not a plain
+  `http(s)` file link, nothing is added.
+- The **Mirrors** field in a link's **Details**. Add more links to the same file,
+  one per line (or whitespace-separated). A mirror must be a plain `http(s)` file
+  URL: not `.m3u8`, `.m3u`, or `.nzb`, and not a media site page. Nothing is
+  added while the field holds anything else. Duplicate URLs are dropped (scheme
+  and host are compared case-insensitively while path and query remain
+  case-sensitive).
+
+On Android, enter two or more links and check **Mirrors of one file**. In the
+desktop app you can also change the mirrors of an unfinished HTTP task: choose
+**Edit…** in its menu and use the **Mirrors** list on the **Sources** tab.
 
 Every link must point to the same file. The first one is the primary: its host
 decides where the task's `Authorization` header (and any stored browser
@@ -75,47 +83,51 @@ next on an error. When the mirrors are on at least two different hosts or ports:
 
 Setting `uri-selector` to `"inorder"` in `system.json` (or via
 `risuko config set uri-selector inorder`, or per task via RPC/Node) turns the
-balancing off: connections go to the first mirror in the list that has room.
-The `max-connection-per-server` option caps the connections to each mirror.
+balancing off: connections go to the first mirror in the list that has room. In
+the app, set **Settings > Network and proxy > Reliability**, **Mirror selection**
+to **In the order given**. The `max-connection-per-server` option caps the connections to each mirror.
 
-Select a single-file task with two or more mirrors in the task list to see up
-to 6 mirror rows showing each mirror's truncated URI and current status
-(`used`, `waiting`, etc.). Detailed per-mirror speeds, bytes delivered, and
-connection counts are exposed through JSON-RPC (`tellStatus` `mirrors` and
+The details of a task with two or more mirrors have a **Mirrors** section. Each
+mirror shows the data it delivered, its speed (or **Not in use** or
+**Failing**), and its number of connections; click a mirror to copy its link.
+The same figures are exposed through JSON-RPC (`tellStatus` `mirrors` and
 `getServers`) and the Node.js API.
 
 The task's `Authorization` header is sent only to mirrors with the same scheme,
 host and port as the first link. Set `send-auth-to-all-mirrors` to `true` in
-`system.json` (or via `risuko config set` / per-task options; off by default)
-to send it to every https mirror. It never goes to a plain `http://` mirror.
+`system.json` (or via `risuko config set` / per-task options, or with **Send
+login to all HTTPS mirrors** under **Settings > Network and proxy >
+Reliability**; off by default) to send it to every https mirror. It never goes to a plain `http://` mirror.
 
 ## Scheduled Starts
 
 The desktop app can hold non-torrent tasks until a future time. Set **Time**
-under **Advanced Options** in the Add Task dialog, or click the **Schedule**
-button (clock icon) on a waiting or paused task row's hover action bar, and pick
-a date and time. Risuko records the start timestamp on the task (`startAt`) and
+under **Advanced options** in the New task dialog, or choose **Schedule…** in the
+menu of a waiting or paused task (right-click it, or use **More actions**), and
+pick a date and time. On Android, edit the task and fill in **Delay start
+(minutes)**. Risuko records the start timestamp on the task (`startAt`) and
 moves its status to `scheduled`. (When creating a task programmatically, a Unix
 timestamp can also be passed via the `risuko-start-at` task option.)
 
 - Scheduled items live in the **Scheduled** list until their `startAt` time.
 - Torrent and magnet tasks are not schedulable.
-- Scheduled tasks can be rescheduled or started immediately from the task row
-  actions.
+- Scheduled tasks can be rescheduled (**Reschedule…**) or started immediately
+  (**Start now**) from the task's menu.
 - If the app misses the start time by more than 5 minutes, the task remains
-  scheduled with `scheduleMissed: true` and the desktop app offers to start the
-  missed tasks manually.
-- In `risuko-core`, scheduling is exposed via `set_task_schedule`,
-  `start_task_now`, `get_missed_schedules`, and
-  `list_tasks(TaskViewFilter::Scheduled, ...)`.
+  scheduled with `scheduleMissed: true` and the app offers to start the missed
+  tasks manually.
+- In `risuko-core`, scheduling is exposed via `schedule_task`,
+  `start_task_now`, `missed_schedules`, and `list_tasks` with
+  `TaskFilter::Scheduled`.
 
 ## Queue Order And Concurrency
 
 When default sorting is active and no search or tag filter is applied, drag a
-task row by its reorder grip, or focus the grip and use the arrow keys (Home and
-End jump to the ends). A task moves only among tasks in the same state
-(downloading, waiting or paused, scheduled). The order is persisted through the
-engine session.
+task row by its grip (shown on hover), or select the task and press **Alt+Up** or
+**Alt+Down**. The Completed and Stopped lists cannot be reordered. A task moves
+only among tasks in the same state (downloading, waiting or paused, scheduled),
+and dragging a selected task moves the other selected tasks of that state with
+it. The order is persisted through the engine session.
 
 For non-torrent tasks, `max-concurrent-downloads` is a strict queue cap. When a
 higher-priority waiting or due scheduled task should run, the engine preempts a
@@ -150,8 +162,10 @@ echo "All downloads complete"
 
 Start an engine before running downloads in parallel (the desktop app, or
 `risuko serve` in another terminal). When no engine is running, `download`
-starts a temporary in-process engine and shuts it down as soon as its own
-download finishes — killing any sibling downloads that attached to it.
+starts a temporary in-process engine. Commands started at once can each try to
+start one, and those that cannot open the RPC port fail. The temporary engine
+waits for downloads that other commands added to it before it shuts down, but
+interrupting the command that started it stops them all.
 
 ### With JSON Scripting
 
@@ -250,7 +264,9 @@ await changeGlobalOption({
 
 `risuko config set` writes engine keys such as `max-overall-download-limit` to
 `system.json`, where the engine reads them. The value is picked up the next time
-the engine starts (see [`config set`](/docs/cli/commands#config-set)).
+the engine starts (see [`config set`](/docs/cli/commands#config-set)). The
+desktop app applies the stored limit only while **Limit the speed** is on
+(**Settings > Downloads > Speed**).
 
 ```bash
 # Set global speed limit (K/M/G suffixes supported)

@@ -13,21 +13,26 @@ an installed browser — no manual cookie export required.
 When Risuko receives a response that carries Cloudflare headers (`cf-ray`,
 `server: cloudflare`, or `cf-mitigated: challenge`) on a 403/503/429 status,
 it raises [error code 315](/docs/reference/error-codes) and shows the
-**Cloudflare protection blocked the download** dialog.
+**Cloudflare blocked the download** dialog.
 
-The modal shows the task name and blocked host, a browser picker, a User-Agent
-field with **Detect from browser**, and these actions:
+The modal shows the task name and blocked host. Under **Cookies from**, the
+**Browser** tab has a browser picker. Below it is a **User-Agent** field with
+**Detect from browser** (which also saves it as the default User-Agent). The
+actions:
 
 1. **Open in browser** — opens the blocked URL in your browser so you can solve
    the challenge
 2. **Preview cookies** — reads the selected browser's cookies for the URL
    without saving them
-3. **I've solved it, retry** — replaces **Preview cookies** after a preview;
-   saves the browser's cookies for the host and retries the download with them
-   and the User-Agent in the field
+3. **I've solved it, retry** — saves the browser's cookies for the host and
+   retries the download with them and the User-Agent in the field
 4. **Cancel** — dismisses the dialog without retrying. With **Don't ask again
    for this domain** checked, the dialog stays closed for that host until
    Risuko restarts
+
+The **Paste** tab takes a `Cookie` header instead; there the **User-Agent** field
+is required too. A pasted cookie goes to that task only and is not saved. If
+the download is still blocked after a retry with cookies, the dialog says so.
 
 Cookies are stored per-host in `browser_cookies.json` inside the app config
 directory and are automatically applied to future downloads from the same host
@@ -59,14 +64,17 @@ the first link's host. Cookies marked `Secure` are never sent over plain
 
 Only browsers that are installed and have a readable profile are available for
 import. Browsers with a locked or missing profile show as unavailable. Browser
-cookie import is not supported on Android.
+cookie import is not supported on Android: there, the Cloudflare sheet takes a
+pasted **Cookie** header and **User-Agent**, and **Save cookies for this domain**
+keeps them for later downloads.
 
 ## Managing Saved Cookies
 
-**Preferences → Advanced** has a **Cookies** field for the path of a Netscape
-`cookies.txt` file, and **Saved domain credentials** lists the entries in
-`browser_cookies.json`, with **Delete** for each and **Clear all**. Browser
-cookies are imported from the **Add Task** dialog or the Cloudflare dialog.
+**Settings > Network and proxy > Cookies** has a **Cookies** field for the path
+of a Netscape `cookies.txt` file. In the desktop app, **Saved cookies** there
+lists the entries in `browser_cookies.json`, with **Delete** for each and
+**Clear all**. Browser cookies are imported from the **New task** dialog or the
+Cloudflare dialog.
 
 Entries are evicted automatically when the store exceeds 200 hosts
 (oldest-last-used first), and a saved entry that triggers another Cloudflare
@@ -79,19 +87,21 @@ The Cloudflare modal opens automatically whenever a task fails with error code
 315. If you cancel it, restarting the task re-opens the modal if another 315
 error occurs, unless **Don't ask again for this domain** was checked.
 
-Clicking **I've solved it, retry** saves the selected browser's cookies for the
-host, then calls `retry_with_cookies`, dropping the task's own `Cookie` option
+Clicking **I've solved it, retry** on the **Browser** tab saves the selected
+browser's cookies for the host, then calls `retry_with_cookies`, dropping the task's own `Cookie` option
 in favor of stored host cookies and restarting the task. Because
 `cf_clearance` is bound to the browser's User-Agent, pick the browser used to
 solve the challenge and use its User-Agent.
 
 ## Importing While Adding a Task
 
-The **Add Task** dialog has a **Cookie** field under **Advanced Options**, and
-pasting a `curl` command auto-fills the `Cookie`, `User-Agent`, `Referer`, and
-other headers. **Import from browser** above the field saves the chosen
-browser's cookies for the first HTTP(S) link into the shared host store and
-fills an empty User-Agent field; it does not fill the Cookie field.
+The **New task** dialog has a **Cookie** field under **Advanced options**. A
+pasted `curl` command brings its own `Cookie`, `User-Agent`, `Referer`,
+`Authorization`, and proxy, which stay with its link and win over the dialog's
+fields (on Android they fill the fields). **Import from browser** below the
+**Cookie** field saves the chosen browser's cookies for the first HTTP(S) link
+into the shared host store and fills an empty User-Agent field; it does not fill
+the Cookie field.
 
 ## Programmatic Access
 
@@ -103,7 +113,7 @@ The desktop UI calls `RisukoCore`'s in-process cookie methods directly
 | `list_browsers()` | Lists installed browsers and their availability (`id`, `name`, `available`, `userAgent`) |
 | `import_browser_cookies(browser, url, persist, user_agent)` | Imports cookies for an `http://` or `https://` URL from the chosen browser, optionally persisting to `browser_cookies.json`. Returns `{ host, userAgent, count, hasCfClearance, cookieNames, cookies }` without exposing cookie values. Fails with `APP_BOUND_COOKIES_UNSUPPORTED` (mapped from `risuko-cookies`'s `"risuko:app-bound-cookies"`) on Windows when none of the host's cookies can be read because of Chrome/Edge/Brave 127+ app-bound encryption |
 | `capture_user_agent()` | Opens a one-shot localhost page in the default browser to capture its real User-Agent (times out after 60 s) |
-| `retry_with_cookies(gid, { cookie, user_agent })` | Re-queues an unfinished HTTP task (`RetryWithCookiesPayload`). A non-empty `cookie` replaces the task's `Cookie` option; leaving it empty drops the task's own cookie so stored host cookies apply. An empty `user_agent` keeps the current value |
+| `retry_with_cookies(gid, { cookie, user_agent, keep_for })` | Re-queues an unfinished HTTP task (`RetryWithCookiesPayload`). A non-empty `cookie` replaces the task's `Cookie` option; leaving it empty drops the task's own cookie so stored host cookies apply. An empty `user_agent` keeps the current value. With a non-empty `cookie`, `keep_for` (a page URL) also saves it in the store for that host |
 | `list_cookie_entries()` | Lists saved cookie entries (`host`, `browserId`, `userAgent`, `cookieCount`, `importedAt`, `lastValidatedAt`) |
 | `delete_cookie_entry(host)` / `clear_cookie_entries()` | Deletes a saved host entry or clears the store |
 
@@ -131,7 +141,9 @@ RPC**) are restricted this way even when `rpc-allow-any-dir` is on.
   When none of a host's cookies are readable, the import fails with
   `APP_BOUND_COOKIES_UNSUPPORTED`; use Firefox/LibreWolf/Zen instead, or pass a
   Netscape `cookies.txt` via the `load-cookies` option (or paste a `Cookie`
-  header in **Add Task**).
+  header in **New task**).
+- Cookies imported from Chromium-family browsers on macOS or Linux with Risuko
+  2.1.0 or earlier lost their first 16 characters; import them again.
 - The `cf_clearance` cookie has a short TTL (typically 30 minutes to a few
   hours). If a previously working download starts failing again with error 315,
   re-import cookies from the browser after visiting the site manually.

@@ -8,7 +8,7 @@ Risuko stores configuration in two JSON files in the config directory:
 - **`system.json`** — Engine options such as `dir`, `split`, `doh-*`, and `rpc-secret`
 - **`user.json`** — App preferences plus a fixed set of user-scope engine keys
 
-The desktop app creates both files on first run. The CLI and Node.js API fall back to built-in defaults in memory for a missing file or key. On first start their engine writes `system.json` to store the generated [RPC secret](#rpc), and `risuko config set` creates the file it writes to.
+The desktop app creates both files on first run. The CLI and Node.js API fall back to built-in defaults in memory for a missing file or key. On first start their engine writes `system.json` to store the generated [RPC secret](#rpc), and `risuko config set` creates the file it writes to. The desktop and Android apps rename a file they cannot read to `system.json.bak` or `user.json.bak` and use the defaults.
 
 The engine does **not** merge the two files wholesale. It starts from `system.json`, copies only the [keys listed under User Config](#user-config) from `user.json`, then applies `engine-overrides`. Any other key in `user.json` is ignored by the engine, even if it has the same name as an engine option.
 
@@ -16,13 +16,13 @@ The engine does **not** merge the two files wholesale. It starts from `system.js
 
 These `user.json` keys override `system.json` when the engine starts:
 
-`rpc-host`, `m3u8-output-format`, `enable-seeding`, `keep-seeding`, `bt-create-subfolder`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-encryption-policy`, `bt-listen-v6`, `bt-enable-lsd`, `purge-record-on-start`, `task-routing-rules`, `file-category-dirs`, `max-worker-retries`, `usenet-profiles`, `usenet-archive-limits`, `usenet-cleanup-mode`, `pbh-enable`, `pbh-listen-port`, `pbh-rpc-secret`, and `proxy` (flattened into `all-proxy` / `p2p-*`).
+`rpc-host`, `m3u8-output-format`, `media-format`, `youtube-format`, `enable-seeding`, `keep-seeding`, `bt-create-subfolder`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-encryption-policy`, `bt-listen-v6`, `bt-enable-lsd`, `purge-record-on-start`, `task-routing-rules`, `file-category-dirs`, `max-worker-retries`, `usenet-profiles`, `usenet-archive-limits`, `usenet-cleanup-mode`, `pbh-enable`, `pbh-listen-port`, `pbh-rpc-secret`, and `proxy` (flattened into `all-proxy` / `p2p-*`).
 
 `bt-create-subfolder`, `bt-enable-upnp`, `bt-upnp-lease`, `bt-encryption-policy`, `bt-listen-v6`, `bt-enable-lsd`, `max-worker-retries`, and the `pbh-*` keys are registered as system settings: the desktop app and `risuko config set` store them in `system.json`, and a copy in `user.json` takes precedence.
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `engine-overrides` | — | Object of arbitrary engine keys applied on top of the global options at startup, so backend options work without a dedicated form field. Keys starting with `rpc-` or ending in `-port` or `-secret` are skipped; a non-object value is ignored with a warning |
+| `engine-overrides` | — | Object of arbitrary engine keys applied on top of the global options at startup, so backend options work without a dedicated form field. Keys starting with `rpc-` or `slsk-`, or ending in `-port` or `-secret`, are skipped; a non-object value is ignored with a warning. In the apps: **Settings > Advanced > Developer > Engine overrides (JSON)** |
 
 ## Config Directory Locations
 
@@ -31,6 +31,7 @@ These `user.json` keys override `system.json` when the engine starts:
 | macOS | `~/Library/Application Support/<name>` |
 | Linux | `$XDG_CONFIG_HOME/<name>` (`~/.config/<name>` when unset) |
 | Windows | `%APPDATA%\<name>` |
+| Android app | The app's private files directory |
 
 `<name>` depends on the host:
 
@@ -106,53 +107,77 @@ await risuko.changeGlobalOption({
 
 ### General
 
+In the apps, `dir` is **Default folder** under **Settings > Downloads > Folders**, `max-concurrent-downloads` is **Active tasks at once** under **Settings > Downloads > Tasks**, and `purge-record-on-start` is **Clear history at launch** under **Settings > General > Startup**.
+
 | Key | Default | Description |
 |-----|---------|-------------|
 | `dir` | OS default | Default download directory |
 | `max-concurrent-downloads` | `5` | Maximum active non-torrent download workers. Values below `1` count as `1`, and the engine preempts lower-priority non-torrent tasks back to `waiting` when the queue order requires it |
 | `continue` | — | Removed. Still accepted but has no effect; interrupted downloads always resume |
 | `pause` | `false` | Per-task: add the task in the paused state (torrents and magnets included) |
-| `purge-record-on-start` | `false` | When the engine starts, drop completed/stopped task records from the session and clear desktop download-history stats. On-disk files for stopped torrent tasks are preserved (the orphan-purge step is told to keep files for those info-hashes); HTTP/FTP/etc. payloads on disk are never touched |
+| `purge-record-on-start` | `false` | When the engine starts, drop completed, failed, and removed task records from the session. Downloaded files and statistics are kept; leftover `m3u8` segments and unfinished eD2K parts of those tasks are deleted |
 
 ### Desktop App
 
-These keys are read by the desktop app. They are stored in `user.json`
+These keys are read by the desktop app, and some by the Android app too. They are stored in `user.json`
 and are not part of the engine's JSON-RPC surface.
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `auto-check-update` | `false` | Opt-in preference for automatic update checks (desktop-only; the GPUI desktop app currently performs update checks only when triggered manually) |
+| `locale` | `auto` | **Settings > General > Language** |
+| `run-mode` | `1` | macOS, **Run as**: `1` **Standard app**, `2` **Tray app** |
+| `open-at-login` | `false` | Desktop: **Open at login** |
+| `resume-all-when-app-launched` | `false` | **Resume unfinished tasks at launch** |
+| `new-task-show-downloading` | `true` | Desktop: **Show the downloads after adding a task** |
+| `task-notification` | `true` | **Notify when a download finishes** |
+| `no-confirm-before-delete-task` | `false` | **Delete tasks without asking** |
+| `shutdown-when-complete` | `false` | Desktop: **Shut down when all downloads finish**. Counts down 60 seconds, which you can cancel, and turns itself off after one use |
+| `auto-check-update` | `false` | Desktop: **Check for updates automatically**, at most once a day, shortly after the app starts. Installs from a package manager do not check |
 | `last-check-update-time` | `0` | Last update-check timestamp recorded by the app |
 | `legal-accepted` | `false` | First-launch Terms/Privacy acceptance flag; device-local and excluded from cloud sync |
 | `clipboard-watch` | `true` on desktop | Watch the clipboard for download links and show a prompt. Not created on Android |
-| `clipboard-watch-extensions` | archive, installer, media, document, `.torrent`, `.meta4`, `.metalink` extensions (`.m3u8` and `.nzb` are included only in the empty-list fallback) | HTTP(S) file extensions that trigger the clipboard prompt. Protocol links (`magnet:?xt=`, `ed2k://\|file\|`, `thunder://`, `flashget://`, `qqdl://`, `ftp://`, `ftps://`, `sftp://`) do not need an extension match |
-| `clipboard-watch-notice-seen` | `false` on desktop | Persisted device-local flag (not currently shown in the GPUI desktop UI) |
+| `clipboard-watch-extensions` | archive, installer, media, document, `.torrent`, `.meta4`, `.metalink` extensions | HTTP(S) file extensions that trigger the clipboard prompt. `.m3u8` and `.m3u` links, and protocol links (`magnet:`, `ed2k://`, `slsk://`, `adc://`, `adcs://`, `dchub://`, `nmdc://`, `gnutella:`, `gnet:`, `g2:`, `thunder://`, `flashget://`, `qqdl://`, `ftp://`, `ftps://`, `sftp://`) do not need an extension match |
+| `clipboard-watch-notice-seen` | `false` on desktop | Device-local flag, set once the notice about clipboard watching has been shown |
+| `font-family` | `system` | Desktop: **Font** |
+| `font-size` | `default` | **Size**: `small`, `default`, `large`, or `extra-large` |
+| `task-list-style` | `card` | Desktop: **Task list**, `card` (**Cards**) or `compact` (**Compact**) |
+| `sidebar-collapsed` | `false` | Desktop: **Narrow sidebar** |
+| `hide-app-menu` | `true` on Windows and Linux | **Hide the app menu (Windows and Linux)** |
+| `tray-speedometer` | `true` on macOS | **Show the speed in the menu bar** |
+| `show-progress-bar` | `true` | Show the overall download progress on the Windows taskbar button or the macOS Dock icon (no setting in the app) |
 | `theme` | `auto` | `auto` (follow the system), `light`, or `dark` |
 | `color-scheme-light` | `default` | Color scheme in light mode: `default`, `catppuccin-latte`, `tokyo-night-day`, `nord-light`, `gruvbox-light`, `rose-pine-dawn`, or `custom` |
 | `color-scheme-dark` | `default` | Color scheme in dark mode: `default`, `oled-dark`, `catppuccin-mocha`, `catppuccin-macchiato`, `catppuccin-frappe`, `tokyo-night-storm`, `nord`, `gruvbox-dark`, `rose-pine`, or `custom` |
 | `color-scheme-custom-light`, `color-scheme-custom-dark` | — | Colors of the `custom` scheme: an object with `base` (a built-in scheme ID) and `#rrggbb` values for `accent`, `background`, `text`, `success`, `warning`, and `danger` |
 | `refresh-in-background` | `false` | Keep updating the window while it is visible but not in front |
-| `prevent-sleep-while-downloading` | `true` | Keep the computer or phone awake while a task is downloading, about to start, or waiting for a retry, and while a finished file is being uploaded to a cloud destination. Seeding alone keeps it awake only while data is being uploaded, and until 60 seconds after. On Android, a peer-to-peer download that has had no traffic for 15 minutes no longer keeps the phone awake |
+| `prevent-sleep-while-downloading` | `true` | **Keep awake while downloading**: keep the computer or phone awake while a task is downloading, about to start, or waiting for a retry, and while a finished file is being uploaded to a cloud destination. Seeding alone keeps it awake only while data is being uploaded, and until 60 seconds after. On Android, a peer-to-peer download that has had no traffic for 15 minutes no longer keeps the phone awake |
 
 ### Connection
+
+In the apps, `split` is **Connections per task** and `max-worker-retries` is **Retries per piece**, both under **Settings > Downloads > Tasks**.
 
 | Key | Default | Description |
 |-----|---------|-------------|
 | `split` | `16` | Connections per download (HTTP/HTTPS); ignored when the file is smaller than `min-split-size` or the server doesn't support `Range` |
 | `max-connection-per-server` | `split` | Cap on connections to one server per download (aria2-compatible) |
-| `max-worker-retries` | `5` | Retries per HTTP segment worker before the task fails; at least `1` (configured via `system.json`, CLI, or RPC; not exposed in desktop Preferences) |
+| `max-worker-retries` | `5` | Retries per HTTP segment worker before the task fails; at least `1` (the setting takes `1`-`20`) |
 | `min-split-size` | `1M` | Minimum segment size before the file is split (bytes; accepts `K`/`M`/`G` suffixes) |
 
 ### Speed Limiting
 
+In the apps, the switch and the two overall limits are under **Settings > Downloads > Speed**.
+
 | Key | Default | Description |
 |-----|---------|-------------|
-| `max-overall-download-limit` | `0` | One overall download budget (bytes/s, 0 = unlimited) shared by HTTP/FTP/SFTP/HLS, BitTorrent, ED2K, Usenet, and Media (`yt-dlp`, applied at spawn time). Applied live to running non-media downloads, no restart needed |
-| `max-overall-upload-limit` | `0` | Overall upload cap (bytes/s, 0 = unlimited), shared by BitTorrent and eD2K uploads. Combined with `bt-upload-rate-limit`: the smaller non-zero value wins. Applied live |
-| `max-download-limit` | `0` | Per-task download speed limit (bytes/s). Applies to HTTP, m3u8, FTP/SFTP, torrent, ED2K, Usenet, and Media (`yt-dlp`, applied at spawn time); retuned live by `changeOption` for non-media tasks |
+| `engine-mode` | `MAX` | **Limit the speed**. The desktop and Android apps apply `max-overall-download-limit`, `max-overall-upload-limit`, and `bt-upload-rate-limit` only while this is `LIMIT`. The CLI and Node.js API do not read it |
+| `max-overall-download-limit` | `0` | One overall download budget (bytes/s, 0 = unlimited) shared by HTTP/FTP/SFTP/HLS, BitTorrent, ED2K, Usenet, Soulseek, and Media (`yt-dlp`, applied at spawn time). Applied live to running non-media downloads, no restart needed |
+| `max-overall-upload-limit` | `0` | Overall upload cap (bytes/s, 0 = unlimited), shared by BitTorrent, eD2K, and Soulseek uploads. Combined with `bt-upload-rate-limit`: the smaller non-zero value wins. Applied live |
+| `max-download-limit` | `0` | Per-task download speed limit (bytes/s). Applies to HTTP, m3u8, FTP/SFTP, torrent, ED2K, Usenet, Soulseek, and Media (`yt-dlp`, applied at spawn time); retuned live by `changeOption` for non-media tasks |
 | `max-upload-limit` | `0` | Per-task upload speed limit (bytes/s) for BitTorrent and eD2K tasks; retuned live by `changeOption` |
 
 ### HTTP
+
+In the apps, `user-agent` and `load-cookies` (**Cookies**) are under **Settings > Network and proxy > Cookies**; `netrc-path` (**Logins from .netrc**) and `no-netrc` (**Ignore .netrc**) are under **Settings > Network and proxy > Saved logins**.
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -167,19 +192,21 @@ and are not part of the engine's JSON-RPC surface.
 
 ### Proxy
 
-See the [Proxy Support guide](/docs/guides/proxy) for URL schemes, scopes, and bypass syntax.
+See the [Proxy Support guide](/docs/guides/proxy) for URL schemes, scopes, and bypass syntax. In the apps: **Settings > Network and proxy > Proxy**.
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `all-proxy` | — | HTTP-profile proxy server URL derived from `proxy.http`. Accepts `http://`, `socks5://`, or `socks5h://`. Used for HTTP/HTTPS, Metalink, HLS, yt-dlp, FTP/FTPS/SFTP, and Usenet when the **Download** scope is selected |
+| `all-proxy` | — | HTTP-profile proxy server URL derived from `proxy.http`. Accepts `http://`, `socks5://`, or `socks5h://`. Used for HTTP/HTTPS, Metalink, HLS, yt-dlp, FTP/FTPS/SFTP, and Usenet when **Downloads** is selected under **Used for** |
 | `no-proxy` | — | Bypass list for `all-proxy`, one entry per line (comma-separated also accepted). Accepts hosts (`example.com`, matching subdomains too), `host:port`, IP literals, CIDR ranges (`10.0.0.0/8`), and `*` to bypass everything. Matching is case-insensitive; `localhost`, `*.localhost`, and loopback addresses are always bypassed. Unparseable entries are dropped |
-| `p2p-proxy` | — | P2P TCP proxy URL derived from `proxy.p2p`. Same schemes as `all-proxy`. Used for BitTorrent TCP peers and HTTP tracker announces, eD2K TCP, Direct Connect, Gnutella, and G2 |
+| `p2p-proxy` | — | P2P TCP proxy URL derived from `proxy.p2p`. Same schemes as `all-proxy`. Used for BitTorrent TCP peers and HTTP tracker announces, eD2K TCP, Direct Connect, Gnutella, G2, and Soulseek |
 | `p2p-no-proxy` | — | Bypass list for `p2p-proxy` (same syntax as `no-proxy`) |
 | `p2p-udp-proxy` | — | Optional P2P UDP proxy URL. When empty, UDP traffic reuses `p2p-proxy`. SOCKS5/SOCKS5H is required for DHT, UDP trackers, µTP, and Kad; an HTTP proxy cannot carry UDP |
 | `p2p-udp-no-proxy` | — | Bypass list for `p2p-udp-proxy` |
 | `proxy` | nested object | Desktop/UI preference. Canonical shape is `{ http: { enable, server, bypass, scope }, p2p: { enable, server, bypass, udp: { server, bypass } } }`. The engine reads the flattened keys above |
 
 ### DNS over HTTPS
+
+In the apps: **Settings > Network and proxy > DNS over HTTPS**.
 
 When enabled, hostnames are resolved by POSTing RFC 8484 wire-format queries
 (`application/dns-message`) to a DoH endpoint instead of using the system
@@ -188,8 +215,9 @@ queried together and the answers cached in memory (smallest record TTL, clamped
 to 30–3600 s, plus a 5 s negative cache).
 
 This applies to every HTTP client in the engine — downloads, m3u8 segments,
-WebDAV/S3 uploads, BitTorrent HTTP trackers, and UPnP. It does **not**
-cover BitTorrent UDP trackers/DHT or FTP/SFTP/ED2K/ADC connections, which still
+WebDAV/S3 uploads, BitTorrent HTTP trackers, and UPnP — and to Direct Connect,
+Gnutella, G2, and Soulseek connections. It does **not**
+cover BitTorrent UDP trackers/DHT or FTP/SFTP/ED2K connections, which still
 resolve through the system. SOCKS5h proxies keep resolving names proxy-side.
 
 | Key | Default | Description |
@@ -198,7 +226,7 @@ resolve through the system. SOCKS5h proxies keep resolving names proxy-side.
 | `doh-url` | — | DoH endpoint URL. Must be `https://` (e.g. `https://cloudflare-dns.com/dns-query`) |
 | `doh-bootstrap` | — | Comma/space/newline-separated IPs used to reach the endpoint host without a system-DNS lookup. Entries that don't parse as an IP are dropped. When empty, the endpoint host is resolved via the system resolver |
 | `doh-fallback` | `true` | When a DoH query fails (timeout, network error, SERVFAIL), fall back to the system resolver instead of failing the connection. An NXDOMAIN or NODATA answer is final and does not fall back |
-| `doh-provider` | `cloudflare` | UI-only preference (`user.json`). The desktop app's provider dropdown (`cloudflare`, `google`, `quad9`, `custom`); selecting a preset fills `doh-url` and `doh-bootstrap` automatically. Not read by the engine |
+| `doh-provider` | `cloudflare` | UI-only preference (`user.json`). The **Provider** setting of the apps (`cloudflare`, `google`, `quad9`, `custom`); selecting a preset fills `doh-url` and `doh-bootstrap` automatically. Not read by the engine |
 
 <Callout type="info">
 DoH settings are hot-reloaded — changing any `doh-*` key takes effect on the
@@ -206,6 +234,8 @@ next connection without an engine restart.
 </Callout>
 
 ### Reliability
+
+In the apps, the retry settings are under **Settings > Downloads > Tasks**, and the timeouts, speed floor, and mirror settings under **Settings > Network and proxy > Reliability**. `nzb-body-timeout` is **NZB article timeout** under **Settings > Usenet > Clean-up**.
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -217,7 +247,7 @@ next connection without an engine restart.
 | `auto-retry-interval` | `5` | Base retry delay in seconds (1–300) |
 | `auto-retry-strategy` | `static` | `static` (fixed delay) or `exponential` (the delay doubles with each attempt, up to 15 minutes) |
 | `auto-retry-max-attempts` | `5` | Retry attempts per task before auto-retry gives up (`0` = unlimited, at most 1000). Errors a retry cannot fix, such as a rejected login, a missing file, or a full disk, are not retried |
-| `uri-selector` | `feedback` | Mirror strategy for http(s) tasks with several URLs. With mirrors on different servers, `feedback` and `adaptive` spread the connections over the mirrors in proportion to their measured speed, move pieces off a mirror that is much slower than the best one, and finish the last pieces on the fastest mirror. `inorder` uses the mirrors in the order given, up to `max-connection-per-server` connections each. Every strategy skips a mirror that failed three times in a row within five minutes, unless all of them did |
+| `uri-selector` | `feedback` | **Mirror selection** (`feedback`: **Drop slow and failing mirrors**, `inorder`: **In the order given**, `adaptive`: **Prefer the fastest**) for http(s) tasks with several URLs. With mirrors on different servers, `feedback` and `adaptive` spread the connections over the mirrors in proportion to their measured speed, move pieces off a mirror that is much slower than the best one, and finish the last pieces on the fastest mirror. `inorder` uses the mirrors in the order given, up to `max-connection-per-server` connections each. Every strategy skips a mirror that failed three times in a row within five minutes, unless all of them did |
 | `send-auth-to-all-mirrors` | `false` | When off, a task's `Authorization` header is sent only to mirrors with the same scheme, host, and port as the first link. When on, it also goes to every `https://` mirror; mirrors on plain `http://` never get it from this setting. A mirror URL's own `user:pass@` credentials apply to that mirror either way |
 
 ### Low-Speed Auto-Recovery
@@ -226,25 +256,27 @@ A separate watchdog from `lowest-speed-limit`. The app core's runtime policy
 loop (`risuko-core`) samples active task speeds, and any task whose
 `downloadSpeed` stays under `low-speed-threshold` for 5 consecutive 1-second
 polling ticks is force-paused and resumed (with a 30-second per-task cooldown
-between recovery cycles).
+between recovery cycles). In the apps these are **Restart slow tasks** and **Slow below** under **Settings > Downloads > Tasks**.
 
 | Key | Default | Description |
 |-----|---------|-------------|
 | `auto-detect-low-speed-tasks` | `false` | Master switch. When `false`, the recovery loop never runs |
-| `low-speed-threshold` | `20` | Speed threshold in KB/s below which a task counts toward the strike count |
+| `low-speed-threshold` | `20` | Speed threshold in KB/s (`1`-`10240`) below which a task counts toward the strike count |
 
 <Callout type="warn">
 Pause/resume only revives a single stalled TCP connection — useful for
 HTTP/HTTPS, FTP/SFTP, and HTTP-segment streams (`m3u8`, media/yt-dlp).
-Peer-swarm protocols (BitTorrent, ED2K, ADC, Gnutella, G2) and seeding tasks are
+Peer-swarm protocols (BitTorrent, ED2K, ADC, Gnutella, G2, Soulseek) and seeding tasks are
 **explicitly excluded** from this recovery: pause tears down peer
 connections, aborts in-flight tracker announces and choke negotiations, and
 the swarm spends minutes warming up again. Tasks whose `kind` is not in
-`{http, ftp, media, m3u8}`, or whose `kind` is missing, are skipped.
+`{http, ftp, media, m3u8}`, or whose size is not yet known, are skipped.
 </Callout>
 
 
 ### Storage
+
+In the apps: **File allocation**, **Rename duplicates**, and **Keep the server's file date** under **Settings > Downloads > Storage**, **M3U8 / HLS** under **Settings > Downloads > Media sites (yt-dlp)**, and **Folders by file type** under **Settings > Downloads > Folders**.
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -252,23 +284,27 @@ the swarm spends minutes warming up again. Tasks whose `kind` is not in
 | `auto-file-renaming` | `true` | When the target output file already exists, rename to `name.1.ext`, `name.2.ext`, … instead of overwriting |
 | `remote-time` | `false` | Stamp the local file mtime from the server's `Last-Modified` header on completion (per-task) |
 | `use-remote-file-time` | — | UI/global preference mirrored into per-task `remote-time` when set |
-| `m3u8-output-format` | `ts` | Container produced after concatenating HLS segments (`mp4` remuxes via `ffmpeg`; `ts` or any other value keeps the original transport stream) |
+| `m3u8-output-format` | `ts` | Container produced after concatenating HLS segments (`mp4` remuxes via `ffmpeg`; `ts` or any other value keeps the original transport stream). A stream with a separate sound track is joined with `ffmpeg` for either value, and the task fails without it |
 | `file-category-dirs` | — | Per-category default directory overrides (object keyed by category id, e.g. `{ "video": "/downloads/video" }`); applied as a fallback when no [routing rule](/docs/guides/task-routing) matches |
 
 ### BitTorrent
 
+In the apps these are under **Settings > P2P**, in the **BitTorrent**, **Trackers**, **Ports**, **Peers**, and **eD2K** groups.
+
 | Key | Default | Description |
 |-----|---------|-------------|
-| `enable-seeding` | `false` | Seed torrents and eD2K downloads after they finish. While off, the global `keep-seeding`, `seed-ratio`, and `seed-time` have no effect, but a task can still turn seeding on with its own values for them. Preferences label: **Seed after downloading** |
+| `enable-seeding` | `false` | Seed torrents and eD2K downloads after they finish. While off, the global `keep-seeding`, `seed-ratio`, and `seed-time` have no effect, but a task can still turn seeding on with its own values for them. Setting: **Seed after downloading** |
 | `keep-seeding` | `false` | While `enable-seeding` is on, seed until manually stopped (overrides `seed-time` / `seed-ratio`). Also applies to finished eD2K downloads |
 | `seed-ratio` | `1.0` | Stop seeding at this ratio. `0` disables this goal; if both goals are `0` and `keep-seeding` is off, seeding stops at a ratio of `1.0` |
 | `seed-time` | `0` | Seed for this many minutes after completing. `0` disables this goal |
 | `bt-tracker` | — | Additional tracker URLs (comma- or newline-separated) |
+| `auto-sync-tracker` | `true` | **Update the tracker list every day**: the desktop and Android apps fetch the `tracker-source` lists into `bt-tracker` when the last update is 12 hours old. They look shortly after the start and then every hour |
+| `tracker-source` | two ngosang lists | Tracker list URLs (array), **Sources** under **Trackers** |
 | `select-file` | — | Per-task: 1-based indices of the files to download, with aria2-style ranges such as `1-3,7`. Padding files are not counted. Applied live via `changeOption`. See [file selection](/docs/guides/torrent#file-selection) |
 | `bt-max-peers-per-torrent` | `100` | Max concurrent peer connections per torrent (engine restart) |
 | `bt-max-outstanding-per-peer` | `0` | Per-peer pipelined chunk-request cap (engine restart); `0` uses adaptive control starting at 6 and growing up to 500, while an explicit value is capped at 500 |
-| `bt-max-connections` | `400` | Total peer connections plus pending dials across all torrents (integer `20`-`5000`; configured in `system.json`, via CLI, or via RPC). Applied live, no engine restart. The effective value is capped at half the process file-descriptor soft limit, which `risuko-bt` raises (to 8192 where the OS allows) when the BitTorrent session initializes, so `400` is normally effective. Lowering it never drops open connections; it only holds back new ones. A small reserve (8 slots or 2%, at most a quarter of the cap) is kept for magnet metadata fetches, which count against the budget and wait for a slot instead of failing. Synced in the `bittorrent` category |
-| `bt-upload-rate-limit` | `0` | BitTorrent upload rate cap in bytes/s (0 = unlimited); accepts size suffixes such as `512K`. The effective cap is the smaller non-zero of this and `max-overall-upload-limit`, and eD2K uploads are held to it too. Applied live |
+| `bt-max-connections` | `400` | Total peer connections plus pending dials across all torrents (integer `20`-`5000`; setting **Peer connections in total**). Applied live, no engine restart. The effective value is capped at half the process file-descriptor soft limit, which `risuko-bt` raises (to 8192 where the OS allows) when the BitTorrent session initializes, so `400` is normally effective. Lowering it never drops open connections; it only holds back new ones. A small reserve (8 slots or 2%, at most a quarter of the cap) is kept for magnet metadata fetches, which count against the budget and wait for a slot instead of failing. Synced in the `bittorrent` category |
+| `bt-upload-rate-limit` | `0` | BitTorrent upload rate cap in bytes/s (0 = unlimited); accepts size suffixes such as `512K`. The effective cap is the smaller non-zero of this and `max-overall-upload-limit`, and eD2K and Soulseek uploads are held to it too. Applied live |
 | `bt-ban-corrupt-peers` | `true` | Ban peers that send data failing piece hash checks (engine restart). `false` disables bans |
 | `bt-ban-corrupt-strikes` | `3` | Failed pieces attributed to one peer before its IP is banned for the rest of the session in every torrent (engine restart; clamped to `1`-`255`, `0` falls back to `3`). Only used while `bt-ban-corrupt-peers` is on |
 | `bt-enable-upnp` | `true` | Forward the listen ports on the router via UPnP IGD, NAT-PMP, or PCP: the BitTorrent TCP and µTP ports, the DHT port, and the eD2K upload and Kad ports when eD2K uploads are on (engine restart) |
@@ -279,7 +315,7 @@ the swarm spends minutes warming up again. Tasks whose `kind` is not in
 | `ed2k-port` | `4662` | TCP port the eD2K upload server listens on (engine restart) |
 | `ed2k-enable-upload` | `true` | Share finished eD2K downloads and the verified parts of running ones with other eD2K peers. Finished downloads keep seeding according to `enable-seeding`, `keep-seeding`, `seed-ratio`, and `seed-time`, and uploads follow the overall upload limit. If the TCP port cannot be bound, uploads stay off (engine restart) |
 | `ed2k-server` | built-in list | Comma-separated eD2K servers (`host:port`) |
-| `ed2k-enable-kad` | `true` | Enable client-only eMule Kad source discovery over UDP (engine restart) |
+| `ed2k-enable-kad` | `true` | Enable eMule Kad over UDP: finding sources, and publishing shared files while sharing is on (engine restart) |
 | `ed2k-kad-port` | `4672` | Local Kad UDP port; must be in `1..=65535` (engine restart) |
 | `bt-create-subfolder` | `true` | When `true`, multi-file torrents and magnets are placed under `<dir>/<name>/`. When `false`, files are written directly into `dir`. Single-file torrents are unaffected. Read on each task add (no restart needed); accepted as a per-task option override |
 | `bt-save-metadata` | `true` | When `true` and a magnet link is added, the engine resolves the torrent metadata first and writes a synthesized `.torrent` file to the task's `dir` before starting the download. Has no effect when adding a `.torrent` file directly |
@@ -305,14 +341,16 @@ instead of resolving its metadata over the network again.
 
 ### RPC
 
+In the apps: **Settings > Advanced > RPC** and **PeerBanHelper**.
+
 | Key | Default | Description |
 |-----|---------|-------------|
 | `rpc-listen-port` | `16800` | RPC server port |
-| `rpc-host` | `127.0.0.1` | RPC bind address, stored in `user.json`. In the desktop app it is **Server Address** under Preferences -> Advanced -> RPC; elsewhere edit `user.json` or run `risuko config set rpc-host 0.0.0.0`. With a non-loopback address anyone who knows the secret can add and control downloads from the network, and clients must reach the server by IP address: a request whose `Host` header is a name other than `localhost` or the bind address is refused. Changing the address requires an engine restart, and downloads that were running come back paused. Also used by the PeerBanHelper listener when that API is enabled |
+| `rpc-host` | `127.0.0.1` | RPC bind address, stored in `user.json`. In the apps it is **Reachable from** (**This device only** or **All network interfaces**), and they refuse to open it to the network while the secret is empty; elsewhere edit `user.json` or run `risuko config set rpc-host 0.0.0.0`. With a non-loopback address anyone who knows the secret can add and control downloads from the network, and clients must reach the server by IP address: a request whose `Host` header is a name other than `localhost` or the bind address is refused. Changing the address requires an engine restart. Also used by the PeerBanHelper listener when that API is enabled |
 | `rpc-secret` | generated on first run | RPC authentication token. On first run the engine generates a random 256-bit hex secret and saves it in `system.json` with an `rpc-secret-initialized` marker; a secret you later clear on purpose stays cleared. See [RPC authentication](/docs/architecture/rpc#authentication) |
-| `rpc-allow-origin-all` | `false` | Preferences label: **Allow any website to access local RPC**. While on and `rpc-secret` is empty, any website open in a browser on this computer can view, add, control, and delete downloads and change download settings such as speed limits. Websites still cannot shut down the engine, change the peer blocklist or routing rules, or benefit from `rpc-allow-any-dir`. The setting cannot be changed over RPC and is not synced (engine restart) |
-| `rpc-allow-any-dir` | `false` | Preferences label: **Let RPC clients use any local path**. While off, a JSON-RPC client can save downloads only inside the download folders (`dir`, the `file-category-dirs` folders, and routing-rule folders), an `out` name that leads outside the save folder is refused, and the client cannot change `dir`, `file-category-dirs`, or `task-routing-rules`, or name a local file for the engine to read in `load-cookies`, `netrc-path`, `cookies` (the yt-dlp cookie file), or `sftp-private-key` (a pasted key is fine). A refused call fails with an invalid-params error that mentions this setting. The setting cannot be changed over RPC: use Preferences -> Advanced -> RPC or edit `system.json` (`engine-overrides` skips `rpc-*` keys). The desktop window and the Node.js API are not subject to it; the temporary engine that `risuko download` starts sets its global `dir` to `--dir` (so `--dir` is unrestricted) while still applying the other RPC checks unless `rpc-allow-any-dir` is enabled in `system.json` |
-| `pbh-enable` | `false` | Start a second JSON-RPC listener in Aria2Next compatibility mode so [PeerBanHelper](https://github.com/PBH-BTN/PeerBanHelper) can monitor and ban BitTorrent peers (engine restart). The listener accepts only the calls PeerBanHelper needs: task and peer lists, global stats, the peer blocklist, and reading or changing the overall speed limits and `listen-port` |
+| `rpc-allow-origin-all` | `false` | Setting: **Allow any website to access local RPC**. While on and `rpc-secret` is empty, any website open in a browser on this computer can view, add, control, and delete downloads and change download settings such as speed limits. Websites still cannot shut down the engine, change the peer blocklist or routing rules, use Soulseek, or benefit from `rpc-allow-any-dir`. The setting cannot be changed over RPC and is not synced (engine restart) |
+| `rpc-allow-any-dir` | `false` | Setting: **Let RPC clients use any local path**. While off, a JSON-RPC client can save downloads only inside the download folders (`dir`, the `file-category-dirs` folders, the Soulseek download folder, and routing-rule folders), an `out` name that leads outside the save folder is refused, and the client cannot change `dir`, `file-category-dirs`, or `task-routing-rules`, or name a local file for the engine to read in `load-cookies`, `netrc-path`, `cookies` (the yt-dlp cookie file), or `sftp-private-key` (a pasted key is fine), or point `doh-url`, `doh-bootstrap`, or `ed2k-server` at a private address. A refused call fails with an invalid-params error that mentions this setting. The setting cannot be changed over RPC: use **Settings > Advanced > RPC** or edit `system.json` (`engine-overrides` skips `rpc-*` keys). The desktop window and the Node.js API are not subject to it; the temporary engine that `risuko download` starts sets its global `dir` to `--dir` (so `--dir` is unrestricted) while still applying the other RPC checks unless `rpc-allow-any-dir` is enabled in `system.json` |
+| `pbh-enable` | `false` | Start a second JSON-RPC listener in Aria2Next compatibility mode so [PeerBanHelper](https://github.com/PBH-BTN/PeerBanHelper) can monitor and ban BitTorrent peers (engine restart). The listener accepts only the calls PeerBanHelper needs: task and peer lists, global stats, the peer blocklist, and reading or changing the overall speed limits and `listen-port`. It needs a `pbh-rpc-secret` and a port other than `rpc-listen-port`. Setting: **Enable PeerBanHelper API** |
 | `pbh-listen-port` | `16801` | PeerBanHelper RPC port (engine restart). In PeerBanHelper, add an Aria2Next downloader pointed at `http://127.0.0.1:<port>/jsonrpc` |
 | `pbh-rpc-secret` | — | Token required as `token:<secret>` on the PeerBanHelper listener (engine restart) |
 
@@ -320,12 +358,12 @@ instead of resolving its metadata over the network again.
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `media-format` | yt-dlp default (or `best[ext=mp4]/best[ext=webm]/best/b` when `ffmpeg` is missing) | yt-dlp `--format` selector (e.g. `bestvideo+bestaudio/best`, `mp4`). Aliases: `youtube-format`, `yt-format`. Pass per-task (CLI `--media-format` or RPC task options) or via `engine-overrides`; values written only to `user.json` are not copied into engine options |
+| `media-format` | yt-dlp default (or `best[ext=mp4]/best[ext=webm]/best/b` when `ffmpeg` is missing) | yt-dlp `--format` selector (e.g. `bestvideo+bestaudio/best`, `mp4`). Aliases: `youtube-format`, `yt-format`. In the desktop app: **Format** under **Settings > Downloads > Media sites (yt-dlp)**. A task's own value (CLI `--media-format`, the format picked in **New task**, or RPC task options) wins |
 | `media-merge-format` | `mp4` | Container passed to `--merge-output-format` when `ffmpeg` is available. Alias: `youtube-merge-format`. Pass per-task or via `engine-overrides` |
 
 ### Task Routing
 
-See the [Task Routing guide](/docs/guides/task-routing).
+See the [Task Routing guide](/docs/guides/task-routing). In the apps: **Folders by file name** under **Settings > Downloads > Folders**.
 
 | Key | Default | Description |
 |-----|---------|-------------|
@@ -333,7 +371,7 @@ See the [Task Routing guide](/docs/guides/task-routing).
 
 ### Completion Scripts
 
-Run a script after every download finishes (success or failure). Per-task overrides are accepted via the desktop app's task options. See the [Completion Scripts guide](/docs/guides/completion-scripts).
+Run a script after every download finishes (success or failure). In the desktop app: **Settings > Downloads > Completion script**, with per-task overrides in the **New task** dialog. The Android app does not run scripts. See the [Completion Scripts guide](/docs/guides/completion-scripts).
 
 In the desktop app a script runs only after you approve its command and arguments in an in-app confirmation modal. Approvals are stored per command and arguments pair together with the executable's SHA-256 hash in `completion-script-approvals.json` in the config directory; an unapproved script or an executable whose hash changed on disk does not run until approved again. The engine that `risuko serve` and `risuko download` run has no window to ask in, so it runs the script from `user.json` without confirmation. RPC clients cannot set these options.
 
@@ -347,7 +385,7 @@ In the desktop app a script runs only after you approve its command and argument
 ### Usenet / NZB
 
 See the [Usenet and NZB Downloads guide](/docs/guides/usenet) for the provider
-setup and recovery workflow. These settings are used for new NZB tasks; task
+setup and recovery workflow. In the apps: **Settings > Usenet**. These settings are used for new NZB tasks; task
 options snapshot the selected profile reference, cleanup policy, and any
 per-task archive-limit override.
 
@@ -378,11 +416,11 @@ Provider profiles use camel-case fields inside the `usenet-profiles` array:
 ```
 
 Valid `securityMode` values are `implicit-tls`, `starttls`, and `plain`.
-Plain NNTP also needs `allowPlain: true`; the app requires a separate user
-acknowledgement before it saves that state. Lower `priority` values run first.
+Plain NNTP also needs `allowPlain: true`; the app saves that state only after
+**Allow unencrypted NNTP for this provider** is turned on. Lower `priority` values run first.
 
-The following option keys may be set through `risuko.addNzb`. The current Add
-Task form uses the global Usenet archive policy and does not expose per-task
+The following option keys may be set through `risuko.addNzb`. The **New task**
+form uses the global Usenet archive policy and does not expose per-task
 archive controls yet:
 
 | Key | Description |
@@ -399,7 +437,28 @@ the task or returns it through RPC.
 
 The login of each FTP or SFTP [cloud destination](/docs/guides/cloud-uploads) is offered when you add a download from the same server, and when you add another destination on it. A download keeps a reference to the destination (the `saved-login` task option), not the password or key, and the engine reads the login when it connects. The option is refused over JSON-RPC, and a login is only ever sent to the server it was saved for.
 
+**Settings > Network and proxy > Saved logins** also holds `ftp-user` (**FTP username**), `ftp-passwd` (**FTP password**), `sftp-private-key` (**SSH private key**), and `sftp-private-key-passphrase` (**Key passphrase**). They are used for FTP and SFTP links that carry no login of their own.
+
 The `risuko-credentials` OS keychain service stores credential vault entries such as Usenet provider passwords (while cloud-upload sink secrets use `risuko-sinks`). Legacy `saved-credentials` entries in `user.json` are unused.
+
+### Soulseek
+
+In the apps: **Settings > P2P > Soulseek**. You need a Soulseek account. These keys are stored in `system.json`, are not synced, and cannot be changed over JSON-RPC or through `engine-overrides`.
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `slsk-enable` | `false` | **Use Soulseek** |
+| `slsk-username` | — | **Username** |
+| `slsk-server` | `server.slsknet.org:2242` | **Server**. Your password is sent to it |
+| `slsk-listen-port` | `2234` | **Soulseek port**, which other users connect to. Closed while a P2P proxy is set |
+| `slsk-download-dir` | — | **Download folder**; when empty, the usual download folders apply |
+| `slsk-file-in-parent-folder` | `false` | **Keep the folder of single files**: save a single file in a folder named like the one it came from |
+| `slsk-share-enable` | `false` | **Share folders** |
+| `slsk-share-dirs` | `[]` | **Shared folders** (array). Hidden files, links, and unfinished files are skipped, and folders with Risuko settings cannot be shared |
+| `slsk-upload-slots` | `2` | **Uploads at once** (`1`-`64`) |
+| `slsk-max-queued-per-user` | `50` | **Queued files per user** (`1`-`1000`) |
+
+The apps keep the password (**Password**) in the system keychain, or in `slsk-credentials.json` when there is no keychain. The standalone CLI and Node.js API read it from `slsk-credentials.json` (`{"password":"..."}`) in the config directory.
 
 ### Legacy P2P
 
@@ -407,18 +466,20 @@ The `gift-enabled`, `gift-host`, `gift-port`, `adc-hub`, `adc-nick`, `gnutella-c
 
 ### Logging
 
+In the apps: **Log level** and, on desktop, **Log folder** under **Settings > Advanced > Developer**.
+
 | Key | Default | Description |
 |-----|---------|-------------|
-| `log-dir-override` | `""` | Override the directory where rolling log files are written. Must be an absolute path to a writable directory. When empty (the default), logs go to the OS-specific app log directory. Useful on Android to redirect logs to a publicly accessible path |
+| `log-dir-override` | `""` | Override the directory where rolling log files are written. Must be an absolute path to a writable directory. When empty (the default), logs go to the OS-specific app log directory |
 | `log-level` | `warn` | Verbosity of the tracing subscriber. One of `error`, `warn`, `info`, `debug`, `trace` (parsed as `tracing_subscriber::filter::Targets`; legacy aliases `verbose` → `debug` and `silly` → `trace` are accepted, and `RUST_LOG` overrides it when set). Takes effect only after an app restart, because the subscriber is initialised once at startup |
 
 ## Startup-only Keys
 
 The following keys are read once when the engine starts. Changing them at
 runtime is accepted (the value is persisted) but does **not** take effect
-until the engine is restarted. The desktop app restarts its engine when you
-save one of them in Preferences (downloads that were running come back
-paused); with `risuko serve` or the Node.js API, restart the engine yourself:
+until the engine is restarted. The desktop and Android apps restart their engine
+shortly after you change one of them in Settings, and downloads that were running
+go on by themselves; with `risuko serve` or the Node.js API, restart the engine yourself:
 
 `dht-listen-port`, `ed2k-enable-kad`, `ed2k-enable-upload`, `ed2k-kad-port`, `ed2k-port`, `engine-overrides`, `listen-port`, `rpc-host`, `rpc-listen-port`,
 `rpc-secret`, `rpc-allow-origin-all`, `pbh-enable`, `pbh-listen-port`, `pbh-rpc-secret`,
