@@ -22,7 +22,7 @@ export default function Image() {
     figureCaption: "06 LAYERS · ENGINE STACK",
     drawingKind: "engine",
     highlight: ["core"],
-    footerLeft: ["17.8 MB NATIVE", "10 PROTOCOLS", "ARIA2 RPC", "MIT LICENSE"],
+    footerLeft: ["20.2 MB NATIVE", "10 PROTOCOLS", "ARIA2 RPC", "MIT LICENSE"],
     footerRight: "risuko.app",
   });
 }
